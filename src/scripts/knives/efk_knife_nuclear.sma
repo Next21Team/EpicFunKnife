@@ -1039,6 +1039,8 @@ hammer_hit_minion(iHammerEnt, iOwner, iMinion)
 	xs_vec_normalize(vVelocity, vVelocity)
 	xs_vec_mul_scalar(vVelocity, HIT_PLAYER_KNOCKBACK, vVelocity)
 	vVelocity[2] = 250.0
+	ExecuteHamB(Ham_TakeDamage, iMinion, iHammerEnt, iOwner, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+	set_entvar(iMinion, var_flags, get_entvar(iMinion, var_flags) & ~FL_ONGROUND)
 	set_entvar(iMinion, var_velocity, vVelocity)
 
 	ExecuteHamB(Ham_TakeDamage, iMinion, iHammerEnt, iOwner, HIT_PLAYER_DAMAGE, DMG_CLUB)
@@ -1455,6 +1457,7 @@ hammer_impact_knockback(iOwner, const Float:vOrigin[3])
 		xs_vec_mul_scalar(vTargetVelocity, IMPACT_KNOCKBACK, vTargetVelocity)
 		vTargetVelocity[2] = 250.0
 
+		ExecuteHamB(Ham_TakeDamage, iMinion, iOwner, iOwner, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
 		set_entvar(iMinion, var_flags, get_entvar(iMinion, var_flags) & ~FL_ONGROUND)
 		set_entvar(iMinion, var_velocity, vTargetVelocity)
 	}

@@ -5140,8 +5140,11 @@ accept_dealt_damage(iVictim, iAttacker)
 			new iHealth = pev(iVictim, pev_health)
 			if (iHealth > 0) iHealthTmp -= iHealth
 
-			Player[iAttacker][PlrDamageAccept][iVictim] += iHealthTmp
-			Player[iAttacker][PlrDamageAcceptRnd][iVictim] += iHealthTmp
+			if (iHealthTmp > 0)
+			{
+				Player[iAttacker][PlrDamageAccept][iVictim] += iHealthTmp
+				Player[iAttacker][PlrDamageAcceptRnd][iVictim] += iHealthTmp
+			}
 		}
 
 		Player[iVictim][PlrHealthTmp] = 0

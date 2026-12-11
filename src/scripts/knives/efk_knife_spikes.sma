@@ -454,6 +454,16 @@ public fw_PlayerDamage(iVictim, inflictor, attacker, Float:damage, bits)
 		}
 	}
 
+	if (Player[iVictim][SpikesSpineEnt] && damage >= 1.0 && (bits & DMG_SLASH)
+		&& is_entity(inflictor) && get_entvar(inflictor, var_impulse) == IMPULSE_MINION
+		&& get_entvar(inflictor, var_skin) + 1 != Player[iVictim][Team] && check_back_hit(iVictim, inflictor))
+	{
+		ExecuteHamB(Ham_TakeDamage, inflictor, Player[iVictim][SpikesSpineEnt], iVictim, SPINE_SPIKES_DAMAGE, DMG_BULLET)
+		remove_spikes_spine(iVictim)
+		set_spikes_spine_cooldown_charge(iVictim)
+		return HAM_SUPERCEDE
+	}
+
 	if (!is_entity_player(attacker))
 		return HAM_IGNORED
 

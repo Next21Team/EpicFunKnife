@@ -398,6 +398,12 @@ bool:player_can_blink_behind(iPlayer, iTarget, Float:vEndOrigin[3]=NULL_VECTOR, 
 
 	static Float:vOrigin[3]
 	get_entvar(iTarget, var_origin, vOrigin)
+	new bool:bMinion = !is_entity_player(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+	if (bMinion)
+	{
+		vAngles[0] = vAngles[2] = 0.0
+		vOrigin[2] += get_entvar(iPlayer, var_flags) & FL_DUCKING ? 18.0 : 36.0
+	}
 
 	static Float:vPlayerOrigin[3]
 	get_entvar(iPlayer, var_origin, vPlayerOrigin)
@@ -408,7 +414,7 @@ bool:player_can_blink_behind(iPlayer, iTarget, Float:vEndOrigin[3]=NULL_VECTOR, 
 
 	xs_vec_mul_scalar(vAngles, 75.0, vEndOrigin)
 	xs_vec_add(vOrigin, vEndOrigin, vEndOrigin)
-	vEndOrigin[2] = vOrigin[2] + 17.0
+	vEndOrigin[2] = vOrigin[2] + (bMinion ? 0.0 : 17.0)
 
 	if (is_wall_between(vOrigin, vEndOrigin, iPlayer))
 		return false
@@ -455,6 +461,12 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 
 	if (!is_entity_player(iTarget))
 	{
+		if (blink_minion_target(iPlayer, iTarget))
+		{
+			kc_player_set_crosshair(iPlayer, !bDistanceAllowed ? CROSSHAIR_FAR : (player_can_blink_behind(iPlayer, iTarget) ? CROSSHAIR_OK : CROSSHAIR_CANNOT))
+			return PLUGIN_HANDLED
+		}
+
 		if (get_entvar(iTarget, var_impulse) == IMPULSE_PRESENT)
 		{
 			kc_player_set_crosshair(iPlayer, bDistanceAllowed ? CROSSHAIR_OK : CROSSHAIR_FAR)
@@ -491,10 +503,24 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 	return PLUGIN_CONTINUE
 }
 
+bool:blink_minion_target(iPlayer, iTarget)
+{
+	return bool:(iTarget > MaxClients && is_entity(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& get_entvar(iTarget, var_skin) + 1 != get_member(iPlayer, m_iTeam))
+}
+
 public efk_ability_pre(iPlayer, iTarget)
 {
 	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
 		return PLUGIN_CONTINUE
+
+	if (blink_minion_target(iPlayer, iTarget))
+	{
+		if (blink_ability(iPlayer, iTarget))
+			kc_player_set_abil1_charge(iPlayer, -1.0)
+		return PLUGIN_HANDLED
+	}
 
 	if (get_entvar(iTarget, var_impulse) == IMPULSE_PRESENT)
 	{
@@ -564,7 +590,7 @@ bool:blink_ability(iPlayer, iTarget)
 	get_entvar(iPlayer, var_angles, vOldAngles)
 	xs_vec_neg(vOldAngles, vOldAngles)
 
-	new bool:bIsCrit = get_member(iPlayer, m_iTeam) != get_member(iTarget, m_iTeam)
+	new bool:bIsCrit = is_entity_player(iTarget) && get_member(iPlayer, m_iTeam) != get_member(iTarget, m_iTeam)
 		&& random_float(0.0, 100.0) <= Player[iPlayer][PlrCritChance]
 		&& kc_player_try_crit(iTarget, iPlayer)
 

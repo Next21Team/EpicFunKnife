@@ -13,7 +13,7 @@ new const PLUGIN[] = "EFK: Necro Knife"
 #define KNIFE_MENUDESC  "KNIFE_NECRO_DESC"
 #define KNIFE_CHATDESC  "KNIFE_NECRO_CHAT"
 
-#define HP				110.0
+#define HP				100.0
 #define GRAVITY			1.0
 #define SPEED			210.0
 #define MINDAMAGE		0.0
@@ -61,12 +61,14 @@ new const PLUGIN[] = "EFK: Necro Knife"
 #define MINION_RETURN_SPEED	250.0
 #define MINION_SPEED		250.0
 #define MODE_CHANGE_WINDUP_TIME	0.3
+#define IMPULSE_NECRO_BURROW_ROCK	30000101
+#define ULTRALISK_BURROW_ROCK_COUNT	13
 #define IMPULSE_NECRO_LIFEBAR	30000100
 #define var_spit_source		var_iuser1
 #define var_spit_reflected	var_iuser3
 
-new const MODEL_V_KNIFE[] = "models/next21_efk/v_necro_knife_b03.mdl"
-new const MODEL_P_KNIFE[] = "models/next21_efk/p_necro_knife_b02.mdl"
+new const MODEL_V_KNIFE[] = "models/next21_efk/necro_current_v_b03.mdl"
+new const MODEL_P_KNIFE[] = "models/next21_efk/necro_current_p_b02.mdl"
 
 new const SOUND_KNIFE_HIT1[] = "next21_efk/necro_knife_hit1.wav"
 new const SOUND_KNIFE_HIT2[] = "next21_efk/necro_knife_hit2.wav"
@@ -75,16 +77,19 @@ new const SOUND_KNIFE_HITWALL[] = "next21_efk/necro_knife_hitwall.wav"
 new const SOUND_KNIFE_SLASH[] = "next21_efk/necro_knife_slash.wav"
 new const SOUND_KNIFE_DEPLOY[] = "next21_efk/necro_knife_deploy.wav"
 
-new const MODEL_ZERGLING[] = "models/next21_efk/zergling.mdl"
-new const MODEL_ULTRALISK[] = "models/next21_efk/ultralisk.mdl"
+new const MODEL_SWARMLING[] = "models/next21_efk/necro_swarmling.mdl"
+new const MODEL_RAPTOR[] = "models/next21_efk/necro_raptor.mdl"
+new const MODEL_MINION_BLIND[] = "models/next21_efk/necro_blind_eff.mdl"
+new const CLASS_MINION_BLIND[] = "next21_necro_blind_effect"
+new const MODEL_ULTRALISK[] = "models/next21_efk/necro_ultralisk.mdl"
 new const MODEL_HYDRA[] = "models/next21_efk/hydralisk.mdl"
-new const MODEL_BURROW_MARK[] = "models/next21_efk/necro_burrow_mark.mdl"
+new const MODEL_BURROW_ROCK[] = "models/rockgibs.mdl"
 
 #define SPIT_DAMAGE		20.0
 #define HYDRA_SPIT_DAMAGE	30.0
 #define SPIT_LIFETIME	45.0
 #define SPIT_SCAN_INTERVAL	0.02
-#define SPIT_SCAN_PAD	8.0
+#define SPIT_HALF_SIZE		5.0
 #define SPIT_MOVE_DELAY	0.5
 #define HYDRA_SPIT_RELEASE	0.4
 #define SPIT_CLEAR_TOLERANCE	40.0
@@ -135,6 +140,7 @@ new const SOUND_SOUL[] = "next21_efk/soul_pulse.wav"
 #define ULTRALISK_RAGE_ATTACK_INTERVAL	0.5
 #define ULTRALISK_RAGE_HEALTH_COST	50.0
 #define ULTRALISK_BURROW_TOGGLE_PAUSE	1.5
+#define ULTRALISK_WAKE_SEQUENCE	1
 #define ULTRALISK_WAKE_TIME	1.9
 #define ULTRALISK_BURY_TIME	1.0
 #define ULTRALISK_BURROW_REGEN_MUL	4.0
@@ -442,7 +448,7 @@ new
 	g_iMinionBurnCycles[MAX_ENTITIES_NUM + 1], g_iMinionBurnAttacker[MAX_ENTITIES_NUM + 1],
 	Float:g_fMinionBurnNextTick[MAX_ENTITIES_NUM + 1], g_iMinionIceBlock[MAX_ENTITIES_NUM + 1],
 	Float:g_fMinionNextMoveVoice[MAX_ENTITIES_NUM + 1], Float:g_fMinionHoldUntil[MAX_ENTITIES_NUM + 1], bool:g_bMinionHoldAcid[MAX_ENTITIES_NUM + 1], bool:g_bMinionHoldNoGlow[MAX_ENTITIES_NUM + 1],
-	Float:g_fUltraRageUntil[MAX_ENTITIES_NUM + 1], Float:g_fUltraRageReadyAt[MAX_ENTITIES_NUM + 1], bool:g_bUltraBurrowed[MAX_ENTITIES_NUM + 1], bool:g_bUltraHidden[MAX_ENTITIES_NUM + 1], Float:g_fUltraBuryDoneAt[MAX_ENTITIES_NUM + 1], Float:g_fUltraBurrowToggleAt[MAX_ENTITIES_NUM + 1], g_iUltraBurrowMark[MAX_ENTITIES_NUM + 1], Float:g_fUltraWakeUntil[MAX_ENTITIES_NUM + 1],
+	Float:g_fUltraRageUntil[MAX_ENTITIES_NUM + 1], Float:g_fUltraRageReadyAt[MAX_ENTITIES_NUM + 1], bool:g_bUltraBurrowed[MAX_ENTITIES_NUM + 1], bool:g_bUltraHidden[MAX_ENTITIES_NUM + 1], Float:g_fUltraBuryDoneAt[MAX_ENTITIES_NUM + 1], Float:g_fUltraBurrowToggleAt[MAX_ENTITIES_NUM + 1], g_iUltraBurrowRocks[MAX_ENTITIES_NUM + 1][ULTRALISK_BURROW_ROCK_COUNT], Float:g_fUltraWakeUntil[MAX_ENTITIES_NUM + 1],
 	Float:g_fSpitReadyAt[MAX_ENTITIES_NUM + 1], bool:g_bMinionClimb[MAX_ENTITIES_NUM + 1], Float:g_fClimbWallDist[MAX_ENTITIES_NUM + 1], Float:g_vClimbDir[MAX_ENTITIES_NUM + 1][3], Float:g_vClimbFace[MAX_ENTITIES_NUM + 1][3], bool:g_bThinkHeld, bool:g_bMinionDot,
 	g_pShockwaveSpr, g_pBloodSpr, g_pBloodSpraySpr, g_pGibs[5], g_pKnifePMdl,
 	g_pRockGibsMdl, g_pFlameSpr, g_pPointSpr, g_pPointRedSpr, g_pPointYellowSpr, g_pLaserbeamSpr
@@ -480,8 +486,7 @@ public plugin_precache()
 	necro_precache_sounds(SOUNDS_ULTRALISK_READY, sizeof SOUNDS_ULTRALISK_READY)
 	necro_precache_sounds(SOUNDS_ULTRALISK_BURROW, sizeof SOUNDS_ULTRALISK_BURROW)
 	precache_sound(SOUND_ULTRALISK_RAGE)
-	g_pRockGibsMdl = precache_model("models/rockgibs.mdl")
-	precache_model(MODEL_BURROW_MARK)
+	g_pRockGibsMdl = precache_model(MODEL_BURROW_ROCK)
 	necro_precache_sounds(SOUNDS_HYDRA_YES, sizeof SOUNDS_HYDRA_YES)
 	necro_precache_sounds(SOUNDS_HYDRA_READY, sizeof SOUNDS_HYDRA_READY)
 	necro_precache_sounds(SOUNDS_HYDRA_ATTACK, sizeof SOUNDS_HYDRA_ATTACK)
@@ -490,7 +495,9 @@ public plugin_precache()
 	necro_precache_sounds(SOUNDS_HYDRA_SPIT_IMPACT, sizeof SOUNDS_HYDRA_SPIT_IMPACT)
 	precache_sound(SOUND_MINION_SWING)
 
-	precache_model(MODEL_ZERGLING)
+	precache_model(MODEL_SWARMLING)
+	precache_model(MODEL_RAPTOR)
+	precache_model(MODEL_MINION_BLIND)
 	precache_model(MODEL_ICEBLOCK)
 	precache_sound(SOUND_FROST_HIT)
 	precache_sound(SOUND_ICEBLOCK_CRASH)
@@ -525,9 +532,13 @@ public plugin_precache()
 }
 
 new g_trRender
-new bool:g_bWaterKnife[MAX_PLAYERS + 1]
+new g_iBurrowKnifeTrace
+new bool:g_bWaterKnife[MAX_PLAYERS + 1], bool:g_bFlashKnife[MAX_PLAYERS + 1]
+#define FLASH_KNIFE_CLASSNAME	"weapon_next21_flash"
 #define WATER_KNIFE_CLASSNAME	"weapon_next21_water_r01"
 new Float:g_fMoveBlockUntil[MAX_ENTITIES_NUM + 1]
+new Float:g_fMinionTelekinesisGlowUntil[MAX_ENTITIES_NUM + 1]
+new g_iMinionBlindEffect[MAX_ENTITIES_NUM + 1]
 
 public plugin_init()
 {
@@ -560,6 +571,9 @@ public plugin_init()
 	RegisterHookChain(RG_CBasePlayer_Spawn, "RG_CBasePlayer_Spawn_Post", true)
 	RegisterHookChain(RG_CBasePlayer_ImpulseCommands, "RG_CBasePlayer_ImpulseCommands_Pre", false)
 	RegisterHookChain(RG_CBasePlayer_PostThink, "RG_CBasePlayer_PostThink_Pre", false)
+	register_forward(FM_TraceLine, "necro_burrow_trace_pre")
+	register_forward(FM_TraceLine, "necro_burrow_trace_post", true)
+	register_forward(FM_AddToFullPack, "necro_AddToFullPack_Pre")
 	register_forward(FM_AddToFullPack, "necro_AddToFullPack", true)
 
 	RegisterHam(Ham_Killed, "player", "fw_PlayerKilled")
@@ -624,6 +638,7 @@ necro_reset_npc_actions(iOwner)
 public client_disconnected(iPlayer)
 {
 	g_bWaterKnife[iPlayer] = false
+	g_bFlashKnife[iPlayer] = false
 	clear_npc_action_target(iPlayer)
 	kill_all_npc(iPlayer)
 
@@ -706,13 +721,19 @@ public RG_CBasePlayer_PostThink_Pre(iPlayer)
 		return HC_CONTINUE
 
 	new Float:fGameTime = get_gametime()
-	necro_tick(iPlayer, fGameTime)
+	new bool:bDarkness = kc_player_in_darkness(iPlayer)
+	necro_tick(iPlayer, fGameTime, bDarkness)
 
 	static iLastButtons[MAX_PLAYERS + 1], Float:fKeyDownAt[MAX_PLAYERS + 1][MAX_MINION_SLOTS], bool:bKeyUsed[MAX_PLAYERS + 1][MAX_MINION_SLOTS]
 	new iButtons = get_entvar(iPlayer, var_button)
 	new iPressed = iButtons & ~iLastButtons[iPlayer]
 	new iReleased = ~iButtons & iLastButtons[iPlayer]
 	iLastButtons[iPlayer] = iButtons
+	if (bDarkness)
+	{
+		arrayset(bKeyUsed[iPlayer], true, MAX_MINION_SLOTS)
+		return HC_CONTINUE
+	}
 	static const iSlotKeys[MAX_MINION_SLOTS] = {IN_USE, IN_RELOAD}
 
 	for (new iSlot; iSlot < MAX_MINION_SLOTS; iSlot++)
@@ -873,46 +894,158 @@ necro_burrow_effects(const Float:vOrigin[3])
 	engfunc(EngFunc_EmitAmbientSound, 0, vOrigin, SOUNDS_ULTRALISK_BURROW[random(sizeof SOUNDS_ULTRALISK_BURROW)], VOL_NORM, ATTN_NORM, 0, PITCH_NORM)
 }
 
-necro_burrow_create_mark(iMinion, const Float:vOrigin[3])
+necro_burrow_create_rocks(iMinion, const Float:vOrigin[3])
 {
-	new iMark = rg_create_entity("info_target")
-	if (is_nullent(iMark))
-		return
+	new Float:vStart[3], Float:vRock[3], Float:vEnd[3], Float:vNormal[3], Float:fFraction
+	xs_vec_copy(vOrigin, vStart)
+	vStart[2] += 12.0
+	new Float:fYaw = random_float(0.0, 360.0)
 
-	engfunc(EngFunc_SetModel, iMark, MODEL_BURROW_MARK)
-	engfunc(EngFunc_SetSize, iMark, Float:{-8.0, -8.0, 0.0}, Float:{8.0, 8.0, 4.0})
-	set_entvar(iMark, var_skin, Player[get_entvar(iMinion, var_npcowner)][PlrTeam] - 1)
-	set_entvar(iMark, var_rendermode, kRenderNormal)
-	set_entvar(iMark, var_sequence, 0)
-	set_entvar(iMark, var_framerate, 1.0)
-	set_entvar(iMark, var_animtime, get_gametime())
-	set_entvar(iMark, var_movetype, MOVETYPE_PUSH)
-	set_entvar(iMark, var_gravity, 0.0)
-	engfunc(EngFunc_SetOrigin, iMark, vOrigin)
-	g_iUltraBurrowMark[iMinion] = iMark
-	set_entvar(iMark, var_iuser1, iMinion)
-	SetThink(iMark, "necro_burrow_mark_think")
-	set_entvar(iMark, var_nextthink, get_gametime() + 0.2)
+	for (new i; i < ULTRALISK_BURROW_ROCK_COUNT; i++)
+	{
+		new Float:fRadius = !i ? 0.0 : (i <= 5 ? 5.0 : 11.0)
+		new Float:fAngle = fYaw + i * (i <= 5 ? 72.0 : (360.0 / 7.0))
+		vRock[0] = vStart[0] + fRadius * floatcos(fAngle, degrees)
+		vRock[1] = vStart[1] + fRadius * floatsin(fAngle, degrees)
+		vRock[2] = vStart[2]
+
+		engfunc(EngFunc_TraceLine, vStart, vRock, IGNORE_MONSTERS, iMinion, 0)
+		get_tr2(0, TR_flFraction, fFraction)
+		if (fFraction < 1.0 || get_tr2(0, TR_StartSolid))
+			continue
+
+		xs_vec_copy(vRock, vEnd)
+		vEnd[2] -= 28.0
+		engfunc(EngFunc_TraceLine, vRock, vEnd, IGNORE_MONSTERS, iMinion, 0)
+		get_tr2(0, TR_flFraction, fFraction)
+		get_tr2(0, TR_vecPlaneNormal, vNormal)
+		if (fFraction >= 1.0 || vNormal[2] < 0.7 || get_tr2(0, TR_StartSolid))
+			continue
+
+		get_tr2(0, TR_vecEndPos, vRock)
+		vRock[2] += i <= 5 ? 4.0 : 2.0
+
+		new iRock = rg_create_entity(SZ_EXPLOSION)
+		if (is_nullent(iRock))
+			return
+
+		engfunc(EngFunc_SetModel, iRock, MODEL_BURROW_ROCK)
+		new bool:bSmall = bool:(i > 5 && i % 2)
+		set_entvar(iRock, var_body, bSmall ? 1 : 0)
+		if (bSmall)
+			engfunc(EngFunc_SetSize, iRock, Float:{-2.5, -2.5, -2.0}, Float:{2.5, 2.5, 2.0})
+		else
+			engfunc(EngFunc_SetSize, iRock, Float:{-4.5, -4.5, -4.0}, Float:{4.5, 4.5, 4.0})
+
+		set_entvar(iRock, var_takedamage, 1.0)
+		set_entvar(iRock, var_health, 1.0)
+		set_member(iRock, m_bloodColor, MINION_BLOOD_COLOR)
+		new Float:vAngles[3]
+		vAngles[1] = fAngle
+		set_entvar(iRock, var_angles, vAngles)
+		set_entvar(iRock, var_solid, SOLID_NOT)
+		set_entvar(iRock, var_impulse, IMPULSE_NECRO_BURROW_ROCK)
+		set_entvar(iRock, var_iuser1, iMinion)
+		set_entvar(iRock, var_iuser2, i)
+		set_entvar(iRock, var_iuser3, get_entvar(iMinion, var_skin) + 1)
+		engfunc(EngFunc_SetOrigin, iRock, vRock)
+
+		g_iUltraBurrowRocks[iMinion][i] = iRock
+		SetThink(iRock, "necro_burrow_rock_think")
+		set_entvar(iRock, var_nextthink, get_gametime() + 0.2)
+	}
 }
 
-public necro_burrow_mark_think(iMark)
+public necro_burrow_trace_pre(Float:vStart[3], Float:vEnd[3], iFlags, iIgnore, iTrace)
 {
-	new iMinion = get_entvar(iMark, var_iuser1)
-	if (!iMinion || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME) || !g_bUltraBurrowed[iMinion])
+	if (is_entity_player(iIgnore) && (global_get(glb_trace_flags) & FTRACE_KNIFE))
+		g_iBurrowKnifeTrace = iTrace
+
+	return FMRES_IGNORED
+}
+
+public necro_burrow_trace_post(Float:vStart[3], Float:vEnd[3], iFlags, iIgnore, iTrace)
+{
+	if (!iTrace || iTrace != g_iBurrowKnifeTrace)
+		return FMRES_IGNORED
+
+	g_iBurrowKnifeTrace = 0
+
+	new Float:fLength = get_distance_f(vStart, vEnd)
+	if (fLength <= 0.0)
+		return FMRES_IGNORED
+
+	new Float:fFraction
+	get_tr2(iTrace, TR_flFraction, fFraction)
+	new Float:fBest = fFraction * fLength
+	new iHit
+	for (new iOwner = 1; iOwner <= MaxClients; iOwner++)
 	{
-		rg_remove_entity(iMark)
+		new iMinion = Player[iOwner][PlrMinionEnt][MINION_SLOT_HEAVY]
+		if (!iMinion || !g_bUltraHidden[iMinion] || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME))
+			continue
+
+		for (new i; i < ULTRALISK_BURROW_ROCK_COUNT; i++)
+		{
+			new iRock = g_iUltraBurrowRocks[iMinion][i]
+			if (!iRock || !is_entity(iRock) || get_entvar(iRock, var_impulse) != IMPULSE_NECRO_BURROW_ROCK
+				|| get_entvar(iRock, var_iuser1) != iMinion)
+				continue
+
+			new Float:vOrigin[3], Float:vMins[3], Float:vMaxs[3], Float:fDistance
+			get_entvar(iRock, var_origin, vOrigin)
+			get_entvar(iRock, var_mins, vMins)
+			get_entvar(iRock, var_maxs, vMaxs)
+			xs_vec_add(vOrigin, vMins, vMins)
+			xs_vec_add(vOrigin, vMaxs, vMaxs)
+			if (line_intersects_box(vStart, vEnd, vMins, vMaxs, fDistance) && fDistance < fBest)
+			{
+				fBest = fDistance
+				iHit = iRock
+			}
+		}
+	}
+
+	if (iHit)
+	{
+		new Float:vHit[3]
+		fFraction = fBest / fLength
+		xs_vec_sub(vEnd, vStart, vHit)
+		xs_vec_mul_scalar(vHit, fFraction, vHit)
+		xs_vec_add(vStart, vHit, vHit)
+		set_tr2(iTrace, TR_flFraction, fFraction)
+		set_tr2(iTrace, TR_vecEndPos, vHit)
+		set_tr2(iTrace, TR_pHit, iHit)
+		set_tr2(iTrace, TR_iHitgroup, HIT_GENERIC)
+	}
+
+	return FMRES_IGNORED
+}
+
+public necro_burrow_rock_think(iRock)
+{
+	new iMinion = get_entvar(iRock, var_iuser1)
+	new iSlot = get_entvar(iRock, var_iuser2)
+	if (!iMinion || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME)
+		|| !g_bUltraBurrowed[iMinion] || g_iUltraBurrowRocks[iMinion][iSlot] != iRock)
+	{
+		rg_remove_entity(iRock)
 		return
 	}
 
-	set_entvar(iMark, var_nextthink, get_gametime() + 0.2)
+	set_entvar(iRock, var_nextthink, get_gametime() + 0.2)
 }
 
-necro_burrow_remove_mark(iMinion)
+necro_burrow_remove_rocks(iMinion)
 {
-	new iMark = g_iUltraBurrowMark[iMinion]
-	g_iUltraBurrowMark[iMinion] = 0
-	if (iMark && is_entity(iMark))
-		rg_remove_entity(iMark)
+	for (new i; i < ULTRALISK_BURROW_ROCK_COUNT; i++)
+	{
+		new iRock = g_iUltraBurrowRocks[iMinion][i]
+		g_iUltraBurrowRocks[iMinion][i] = 0
+		if (iRock && is_entity(iRock) && get_entvar(iRock, var_impulse) == IMPULSE_NECRO_BURROW_ROCK
+			&& get_entvar(iRock, var_iuser1) == iMinion)
+			rg_remove_entity(iRock)
+	}
 }
 
 necro_ultralisk_burrow(iPlayer)
@@ -951,6 +1084,11 @@ necro_ultralisk_burrow(iPlayer)
 	Player[iPlayer][PlrNpcActionTarget][MINION_SLOT_HEAVY] = 0
 	xs_vec_copy(vOrigin, PlrActionOrigin(iPlayer, MINION_SLOT_HEAVY))
 
+	set_entvar(iMinion, var_sequence, ULTRALISK_WAKE_SEQUENCE)
+	set_entvar(iMinion, var_animtime, fGameTime)
+	set_entvar(iMinion, var_frame, 255.0)
+	set_entvar(iMinion, var_framerate, -(ULTRALISK_WAKE_TIME / ULTRALISK_BURY_TIME))
+
 	necro_burrow_effects(vOrigin)
 	set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
 }
@@ -966,7 +1104,7 @@ necro_ultralisk_hide(iMinion)
 	set_entvar(iMinion, var_effects, get_entvar(iMinion, var_effects) | EF_NODRAW)
 
 	necro_burrow_effects(vOrigin)
-	necro_burrow_create_mark(iMinion, vOrigin)
+	necro_burrow_create_rocks(iMinion, vOrigin)
 }
 
 necro_ultralisk_emerge(iMinion)
@@ -978,7 +1116,7 @@ necro_ultralisk_emerge(iMinion)
 	g_bUltraHidden[iMinion] = false
 	g_fUltraBuryDoneAt[iMinion] = 0.0
 	g_fUltraBurrowToggleAt[iMinion] = get_gametime() + ULTRALISK_BURROW_TOGGLE_PAUSE
-	necro_burrow_remove_mark(iMinion)
+	necro_burrow_remove_rocks(iMinion)
 
 	new Float:vOrigin[3]
 	get_entvar(iMinion, var_origin, vOrigin)
@@ -1003,7 +1141,7 @@ necro_ultralisk_emerge(iMinion)
 	set_entvar(iMinion, var_animtime, fGameTime)
 	set_entvar(iMinion, var_frame, 0.0)
 	set_entvar(iMinion, var_framerate, 1.0)
-	set_entvar(iMinion, var_sequence, 1)
+	set_entvar(iMinion, var_sequence, ULTRALISK_WAKE_SEQUENCE)
 	set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
 }
 
@@ -1291,8 +1429,43 @@ bool:necro_find_minion_slot(iEnt, &iOwner, &iSlot)
 	return false
 }
 
-necro_tick(iPlayer, Float:fGameTime)
+necro_darkness_follow(iOwner)
 {
+	Player[iOwner][PlrModeChangeOrdered] = false
+	Player[iOwner][PlrModeChangeAfterLanding] = MODE_CHANGE_NONE
+	Player[iOwner][PlrModeChangeAt] = 0.0
+
+	if (Player[iOwner][PlrLaserPendingAt] > 0.0 || Player[iOwner][PlrLaserIndicateEndAt] > 0.0)
+		necro_clear_laser_glow(iOwner)
+	Player[iOwner][PlrLaserPendingAt] = 0.0
+	Player[iOwner][PlrLaserIndicateEndAt] = 0.0
+	Player[iOwner][PlrLaserLockTime] = 0.0
+
+	for (new i; i < MAX_MINION_SLOTS; i++)
+	{
+		if (Player[iOwner][PlrNpcAction][i] != NPC_ACTION_FOLLOW)
+			Player[iOwner][PlrMinionWalking][i] = true
+		Player[iOwner][PlrNpcAction][i] = NPC_ACTION_FOLLOW
+		Player[iOwner][PlrNpcActionTarget][i] = 0
+		Player[iOwner][PlrMoveWindupTarget][i] = 0
+		Player[iOwner][PlrMinionJumpUntil][i] = 0.0
+
+		new iMinion = Player[iOwner][PlrMinionEnt][i]
+		if (!iMinion || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME))
+			continue
+
+		set_entvar(iMinion, var_npctarget, 0)
+		set_entvar(iMinion, var_npcspit, 0)
+		g_bMinionRiderAttack[iMinion] = false
+		g_fSpitReadyAt[iMinion] = 0.0
+	}
+}
+
+necro_tick(iPlayer, Float:fGameTime, bool:bDarkness)
+{
+	if (bDarkness)
+		necro_darkness_follow(iPlayer)
+
 	necro_check_mode_change_landing(iPlayer, fGameTime)
 
 	if (Player[iPlayer][PlrModeChangeAt] > 0.0 && Player[iPlayer][PlrModeChangeAt] <= fGameTime)
@@ -1309,7 +1482,7 @@ necro_tick(iPlayer, Float:fGameTime)
 
 	if (Player[iPlayer][PlrLaserPendingAt] > 0.0)
 	{
-		if (kc_player_in_silence(iPlayer) || kc_player_in_darkness(iPlayer) || kc_player_get_vision(iPlayer) == VISION_BLIND)
+		if (kc_player_in_silence(iPlayer) || kc_player_get_vision(iPlayer) == VISION_BLIND)
 		{
 			Player[iPlayer][PlrLaserPendingAt] = 0.0
 			Player[iPlayer][PlrLaserLockTime] = 0.0
@@ -1460,6 +1633,23 @@ minion_remove_lifebar(iOwner, iSlot)
 	Player[iOwner][PlrMinionBarEnt][iSlot] = 0
 }
 
+public necro_AddToFullPack_Pre(es_state, e, ent, host, hostflags, player)
+{
+	if (player || is_nullent(ent) || get_entvar(ent, var_impulse) != IMPULSE_NECRO_BURROW_ROCK)
+		return FMRES_IGNORED
+
+	if (is_entity_player(host))
+	{
+		new TeamName:iTeam = get_member(host, m_iTeam)
+		if ((iTeam == TEAM_TERRORIST || iTeam == TEAM_CT)
+			&& (_:iTeam == get_entvar(ent, var_iuser3) || g_bFlashKnife[host]))
+			return FMRES_IGNORED
+	}
+
+	forward_return(FMV_CELL, 0)
+	return FMRES_SUPERCEDE
+}
+
 public necro_AddToFullPack(es_state, e, ent, host, hostflags, player)
 {
 	if (is_nullent(ent))
@@ -1472,10 +1662,20 @@ public necro_AddToFullPack(es_state, e, ent, host, hostflags, player)
 
 	if (iImpulse == IMPULSE_MINION)
 	{
-		new Float:vVariant[3]
-		get_entvar(ent, var_vuser1, vVariant)
-		if (vVariant[0] > 0.5)
-			set_es(es_state, ES_Skin, get_entvar(ent, var_skin) + 2)
+		if (g_fMinionTelekinesisGlowUntil[ent] > get_gametime())
+		{
+			set_es(es_state, ES_RenderMode, kRenderNormal)
+			set_es(es_state, ES_RenderFx, kRenderFxGlowShell)
+			set_es(es_state, ES_RenderColor, Float:{100.0, 0.0, 225.0})
+			set_es(es_state, ES_RenderAmt, 16)
+		}
+
+		if (get_entvar(ent, var_npctype) == 0)
+		{
+			new Float:vVariant[3]
+			get_entvar(ent, var_vuser1, vVariant)
+			set_es(es_state, ES_Skin, vVariant[0] > 0.5 ? 1 : 0)
+		}
 
 		if (g_bMinionClimb[ent])
 		{
@@ -1926,70 +2126,70 @@ bool:necro_set_zerglings_mode(iOwner)
 	return true
 }
 
+necro_spit_trace_world(const Float:vStart[3], const Float:vEnd[3], iIgnore)
+{
+	new iSkipped[16], iSolids[sizeof iSkipped], iCount
+	for (;;)
+	{
+		engfunc(EngFunc_TraceLine, vStart, vEnd, IGNORE_MONSTERS, iIgnore, 0)
+		new iHit = get_tr2(0, TR_pHit)
+		if (iHit <= MaxClients || !is_entity(iHit) || iCount >= sizeof iSkipped)
+			break
+
+		new iImpulse = get_entvar(iHit, var_impulse)
+		if (iImpulse != IMPULSE_MINION && iImpulse != IMPULSE_FAKEPLAYER)
+			break
+
+		iSkipped[iCount] = iHit
+		iSolids[iCount++] = get_entvar(iHit, var_solid)
+		set_entvar(iHit, var_solid, SOLID_NOT)
+	}
+
+	for (new i; i < iCount; i++)
+		set_entvar(iSkipped[i], var_solid, iSolids[i])
+}
+
 public spit_think(iSpitEnt)
 {
-	if (get_gametime() >= Float:get_entvar(iSpitEnt, var_fuser1))
+	new Float:fGameTime = get_gametime()
+	new iOwner = get_entvar(iSpitEnt, var_owner)
+	if (fGameTime >= Float:get_entvar(iSpitEnt, var_fuser1) || !is_entity_player(iOwner))
 	{
 		rg_remove_entity(iSpitEnt)
 		return
 	}
 
-	set_entvar(iSpitEnt, var_nextthink, get_gametime() + SPIT_SCAN_INTERVAL)
+	set_entvar(iSpitEnt, var_nextthink, fGameTime + SPIT_SCAN_INTERVAL)
 
-	new iOwner = get_entvar(iSpitEnt, var_owner)
-	if (is_entity_player(iOwner))
+	new Float:vPrev[3], Float:vNow[3], Float:vEnd[3], Float:fFraction
+	get_entvar(iSpitEnt, var_vuser1, vPrev)
+	get_entvar(iSpitEnt, var_origin, vNow)
+	set_entvar(iSpitEnt, var_vuser1, vNow)
+	necro_spit_trace_world(vPrev, vNow, iSpitEnt)
+	get_tr2(0, TR_flFraction, fFraction)
+	get_tr2(0, TR_vecEndPos, vEnd)
+	new iWallHit = get_tr2(0, TR_pHit)
+	new Float:fBest = get_distance_f(vPrev, vEnd)
+	if (fFraction >= 1.0)
+		fBest += 0.001
+
+	new iHit
+	if (get_entvar(iSpitEnt, var_spit_reflected))
 	{
-		new Float:vPrev[3], Float:vNow[3], Float:vMins[3], Float:vMaxs[3], Float:vEnd[3], Float:fFraction
-		get_entvar(iSpitEnt, var_vuser1, vPrev)
-		get_entvar(iSpitEnt, var_origin, vNow)
-		set_entvar(iSpitEnt, var_vuser1, vNow)
-
-		engfunc(EngFunc_TraceLine, vPrev, vNow, IGNORE_MONSTERS, iSpitEnt, 0)
-		get_tr2(0, TR_flFraction, fFraction)
-		if (fFraction < 1.0)
+		new iSource = get_entvar(iSpitEnt, var_spit_source)
+		if (!is_entity(iSource) || (get_entvar(iSource, var_flags) & FL_KILLME) || g_bUltraHidden[iSource])
 		{
-			get_tr2(0, TR_vecEndPos, vEnd)
-			engfunc(EngFunc_SetOrigin, iSpitEnt, vEnd)
-			set_entvar(iSpitEnt, var_origin, vEnd)
-			set_entvar(iSpitEnt, var_vuser1, vEnd)
-			new iHit = get_tr2(0, TR_pHit)
-			spit_touch(iSpitEnt, iHit > 0 ? iHit : 0)
+			spit_kill(iSpitEnt)
 			return
 		}
-
-		if (get_entvar(iSpitEnt, var_spit_reflected))
-		{
-			new iTargetMinion = get_entvar(iSpitEnt, var_spit_source)
-			if (!is_entity(iTargetMinion) || (get_entvar(iTargetMinion, var_flags) & FL_KILLME))
-			{
-				spit_kill(iSpitEnt)
-				return
-			}
-
-			get_entvar(iTargetMinion, var_absmin, vMins)
-			get_entvar(iTargetMinion, var_absmax, vMaxs)
-			spit_pad_box(vMins, vMaxs)
-			if (line_intersects_box(vPrev, vNow, vMins, vMaxs))
-				spit_touch(iSpitEnt, iTargetMinion)
-
-			return
-		}
-
+		spit_check_hit(iSource, vPrev, vNow, iHit, fBest)
+	}
+	else
+	{
+		new bool:bHydraSpit = bool:(get_entvar(iSpitEnt, var_npctype) == 2)
 		for (new i = 1; i <= MaxClients; i++)
-		{
-			if (i == iOwner || !is_user_alive(i))
-				continue
-
-			get_entvar(i, var_absmin, vMins)
-			get_entvar(i, var_absmax, vMaxs)
-			spit_pad_box(vMins, vMaxs)
-
-			if (line_intersects_box(vPrev, vNow, vMins, vMaxs))
-			{
-				spit_touch(iSpitEnt, i)
-				return
-			}
-		}
+			if ((i != iOwner || bHydraSpit) && is_user_alive(i))
+				spit_check_hit(i, vPrev, vNow, iHit, fBest, SPIT_HALF_SIZE, iSpitEnt)
 
 		new iEnt = NULLENT
 		while ((iEnt = engfunc(EngFunc_FindEntityInSphere, iEnt, vNow, SPIT_SCAN_RADIUS)) > 0)
@@ -2006,28 +2206,77 @@ public spit_think(iSpitEnt)
 			else if (iImpulse != IMPULSE_FAKEPLAYER && iImpulse != IMPULSE_PRESENT)
 				continue
 
-			get_entvar(iEnt, var_absmin, vMins)
-			get_entvar(iEnt, var_absmax, vMaxs)
-			spit_pad_box(vMins, vMaxs)
+			spit_check_hit(iEnt, vPrev, vNow, iHit, fBest)
+		}
+	}
 
-			if (line_intersects_box(vPrev, vNow, vMins, vMaxs))
-			{
-				spit_touch(iSpitEnt, iEnt)
-				return
-			}
+	if (iHit)
+	{
+		new Float:vDir[3]
+		xs_vec_sub(vNow, vPrev, vDir)
+		xs_vec_normalize(vDir, vDir)
+		xs_vec_mul_scalar(vDir, fBest, vEnd)
+		xs_vec_add(vPrev, vEnd, vEnd)
+		engfunc(EngFunc_SetOrigin, iSpitEnt, vEnd)
+		spit_touch(iSpitEnt, iHit)
+	}
+	else if (fFraction < 1.0)
+	{
+		engfunc(EngFunc_SetOrigin, iSpitEnt, vEnd)
+		if (iWallHit > 0 && get_entvar(iWallHit, var_impulse) == IMPULSE_PRESENT)
+			spit_touch(iSpitEnt, iWallHit)
+		else
+		{
+			necro_spit_impact_sound(iSpitEnt, PITCH_NORM)
+			rg_remove_entity(iSpitEnt)
 		}
 	}
 }
 
-spit_pad_box(Float:vMins[3], Float:vMaxs[3])
+spit_check_hit(iTarget, Float:vStart[3], Float:vEnd[3], &iHit, &Float:fBest, Float:fHalfSize = 0.0, iSpitEnt = 0)
 {
+	if (get_entvar(iTarget, var_solid) <= SOLID_TRIGGER)
+		return
+
+	new Float:vOrigin[3], Float:vMins[3], Float:vMaxs[3], Float:fDist
+	get_entvar(iTarget, var_origin, vOrigin)
+	get_entvar(iTarget, var_mins, vMins)
+	get_entvar(iTarget, var_maxs, vMaxs)
+	xs_vec_add(vOrigin, vMins, vMins)
+	xs_vec_add(vOrigin, vMaxs, vMaxs)
+	new Float:vSweepMins[3], Float:vSweepMaxs[3]
 	for (new i; i < 3; i++)
 	{
-		vMins[i] -= SPIT_SCAN_PAD
-		vMaxs[i] += SPIT_SCAN_PAD
+		vSweepMins[i] = vMins[i] - fHalfSize
+		vSweepMaxs[i] = vMaxs[i] + fHalfSize
 	}
-}
 
+	if (!line_intersects_box(vStart, vEnd, vSweepMins, vSweepMaxs, fDist) || fDist >= fBest)
+		return
+
+	if (fHalfSize > 0.0)
+	{
+		new Float:vSpitPoint[3], Float:vContact[3]
+		xs_vec_sub(vEnd, vStart, vSpitPoint)
+		xs_vec_normalize(vSpitPoint, vSpitPoint)
+		xs_vec_mul_scalar(vSpitPoint, fDist, vSpitPoint)
+		xs_vec_add(vStart, vSpitPoint, vSpitPoint)
+		for (new i; i < 3; i++)
+			vContact[i] = floatclamp(vSpitPoint[i], vMins[i], vMaxs[i])
+
+		if (xs_vec_distance(vSpitPoint, vContact) > 0.0)
+		{
+			necro_spit_trace_world(vSpitPoint, vContact, iSpitEnt)
+			new Float:fClear
+			get_tr2(0, TR_flFraction, fClear)
+			if (fClear < 1.0)
+				return
+		}
+	}
+
+	iHit = iTarget
+	fBest = fDist
+}
 
 necro_spit_heal(iSpitEnt, iOwner, Float:fDamage)
 {
@@ -2066,7 +2315,7 @@ necro_spit_reflect(iSpitEnt, iBlocker)
 	set_entvar(iSpitEnt, var_angles, vAngles)
 }
 
-public spit_touch(iSpitEnt, iOther)
+spit_touch(iSpitEnt, iOther)
 {
 	new iOwner = get_entvar(iSpitEnt, var_owner)
 	if (!is_entity_player(iOwner))
@@ -2172,11 +2421,12 @@ public efk_disenergy(iPlayer)
 	Player[iPlayer][PlrLastFormSwitch] = fGameTime - fModeElapsed
 }
 
-necro_cache_water_knife(iPlayer, iKnifeId)
+necro_cache_viewer_knife(iPlayer, iKnifeId)
 {
 	new szClassName[32]
 	kc_knife_get_classname(iKnifeId, szClassName, charsmax(szClassName))
 	g_bWaterKnife[iPlayer] = bool:equal(szClassName, WATER_KNIFE_CLASSNAME)
+	g_bFlashKnife[iPlayer] = bool:equal(szClassName, FLASH_KNIFE_CLASSNAME)
 }
 
 public efk_change_knife_core_post(iPlayer, iKnifeId)
@@ -2189,7 +2439,7 @@ public efk_change_knife_core_post(iPlayer, iKnifeId)
 	}
 
 	Player[iPlayer][PlrKnife] = iKnifeId
-	necro_cache_water_knife(iPlayer, iKnifeId)
+	necro_cache_viewer_knife(iPlayer, iKnifeId)
 	if (iKnifeId == g_iKnifeId && Player[iPlayer][PlrIsAlive])
 	{
 		new bool:bJustSpawned = get_gametime() - g_fPlayerSpawnTime[iPlayer] < SPAWN_KNIFE_SET_WINDOW
@@ -2202,7 +2452,7 @@ public efk_status_draw(iPlayer, iSubject, iKnifeId)
 	if (iKnifeId != g_iKnifeId)
 		return PLUGIN_CONTINUE
 
-	static szMessage[192], szLabel[32], szAction[64]
+	static szMessage[256], szLabel[32], szAction[64]
 	static iLen
 	szMessage[0] = 0
 	iLen = 0
@@ -2215,6 +2465,7 @@ public efk_status_draw(iPlayer, iSubject, iKnifeId)
 		iPlayer, Player[iSubject][PlrForm] == FORM_HEAVY ? (Player[iSubject][PlrHydraForm] ? "NECRO_HYDRA" : "NECRO_ULTRALISK") : "NECRO_ZERGLINGS", iModeCharge)
 
 	new bool:bHeavyForm = bool:(Player[iSubject][PlrForm] == FORM_HEAVY)
+	new bool:bHydra = bHeavyForm && Player[iSubject][PlrHydraForm]
 	new iSlots = bHeavyForm ? 1 : MAX_MINION_SLOTS
 
 	for (new i; i < iSlots; i++)
@@ -2234,10 +2485,20 @@ public efk_status_draw(iPlayer, iSubject, iKnifeId)
 			case NPC_ACTION_FOLLOW: formatex(szAction, charsmax(szAction), "%L", iPlayer, "NPC_ACTION_FOLLOW")
 		}
 
-		iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^n%s [%s] (%dpt)%s%s",
-			bHeavyForm ? "E/R" : (i == 0 ? "E" : "R"), szLabel,
-			floatround(Player[iSubject][PlrMinionCharge][i], floatround_floor),
-			szAction[0] ? " : " : "", szAction)
+		new iCharge = floatround(Player[iSubject][PlrMinionCharge][i], floatround_floor)
+		if (bHydra)
+		{
+			iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^n%L [%s]%s%s",
+				iPlayer, "NECRO_HYDRA_ORDER_KEYS", szLabel, szAction[0] ? " : " : "", szAction)
+			iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^n%L",
+				iPlayer, "NECRO_HYDRA_LASER", iCharge)
+		}
+		else
+		{
+			iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^n%s [%s] (%dpt)%s%s",
+				bHeavyForm ? "E/R" : (i == 0 ? "E" : "R"), szLabel, iCharge,
+				szAction[0] ? " : " : "", szAction)
+		}
 	}
 
 	new iUltralisk = necro_ultralisk_get(iSubject)
@@ -2245,8 +2506,8 @@ public efk_status_draw(iPlayer, iSubject, iKnifeId)
 	{
 		new Float:fRageLeft = g_fUltraRageReadyAt[iUltralisk] - get_gametime()
 		new iRageCharge = fRageLeft > 0.0 ? clamp(floatround((1.0 - fRageLeft / ULTRALISK_RAGE_COOLDOWN) * 100.0, floatround_floor), 0, 100) : 100
-		iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^n%L", iPlayer, "NECRO_RAGE", iRageCharge)
-		iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^n%L", iPlayer, "NECRO_BURROW", g_bUltraBurrowed[iUltralisk] ? "ON" : "OFF")
+		iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^nRage (E + %L) (%dpt)", iPlayer, "NECRO_RMB", iRageCharge)
+		iLen += formatex(szMessage[iLen], charsmax(szMessage) - iLen, "^nBurrow (R + %L): %s", iPlayer, "NECRO_RMB", g_bUltraBurrowed[iUltralisk] ? "ON" : "OFF")
 	}
 
 	if (szMessage[0])
@@ -2576,16 +2837,41 @@ bool:necro_valid_manual_target(iOwner, iTarget)
 		&& !(get_entvar(iTarget, var_flags) & FL_KILLME))
 }
 
-necro_get_formation_point(iOwner, iSlot, Float:vResult[3])
+necro_get_formation_point(iMinion, iOwner, iSlot, const Float:vOwnerOrigin[3], Float:vResult[3])
 {
-	new Float:vOwnerOrigin[3], Float:vAngles[3]
-	get_entvar(iOwner, var_origin, vOwnerOrigin)
+	new Float:vAngles[3], Float:vMins[3], Float:vStart[3], Float:vCandidate[3], Float:vGround[3]
 	get_entvar(iOwner, var_v_angle, vAngles)
+	get_entvar(iOwner, var_mins, vMins)
+	xs_vec_copy(vOwnerOrigin, vStart)
+	vStart[2] += vMins[2] + 8.0
 
-	new Float:fYaw = vAngles[1] + 180.0 + (iSlot == 0 ? -MINION_SPAWN_ANGLE : MINION_SPAWN_ANGLE)
-	vResult[0] = vOwnerOrigin[0] + floatcos(fYaw, degrees) * MINION_SPAWN_DISTANCE
-	vResult[1] = vOwnerOrigin[1] + floatsin(fYaw, degrees) * MINION_SPAWN_DISTANCE
-	vResult[2] = vOwnerOrigin[2]
+	new Float:fSide = iSlot == 0 ? -1.0 : 1.0
+	new const Float:fOffsets[] = {0.0, 45.0, 90.0, 135.0, 180.0, -135.0, -90.0, -45.0}
+	for (new i; i < sizeof fOffsets; i++)
+	{
+		new Float:fYaw = vAngles[1] + 180.0 + fSide * (MINION_SPAWN_ANGLE + fOffsets[i])
+		vCandidate[0] = vStart[0] + floatcos(fYaw, degrees) * MINION_SPAWN_DISTANCE
+		vCandidate[1] = vStart[1] + floatsin(fYaw, degrees) * MINION_SPAWN_DISTANCE
+		vCandidate[2] = vStart[2]
+		engfunc(EngFunc_TraceMonsterHull, iMinion, vStart, vCandidate, IGNORE_MONSTERS, iMinion, 0)
+		new Float:fFraction
+		get_tr2(0, TR_flFraction, fFraction)
+		if (fFraction < 1.0 || get_tr2(0, TR_StartSolid))
+			continue
+
+		xs_vec_copy(vCandidate, vGround)
+		vGround[2] -= 26.0
+		engfunc(EngFunc_TraceMonsterHull, iMinion, vCandidate, vGround, IGNORE_MONSTERS, iMinion, 0)
+		new Float:vNormal[3]
+		get_tr2(0, TR_flFraction, fFraction)
+		get_tr2(0, TR_vecPlaneNormal, vNormal)
+		if (fFraction < 1.0 && !get_tr2(0, TR_StartSolid) && vNormal[2] >= 0.7)
+		{
+			get_tr2(0, TR_vecEndPos, vResult)
+			vResult[2] += 2.0
+			return
+		}
+	}
 }
 
 necro_hold_position(iOwner, iSlot, const Float:vOrigin[3])
@@ -2595,7 +2881,7 @@ necro_hold_position(iOwner, iSlot, const Float:vOrigin[3])
 	xs_vec_copy(vOrigin, PlrActionOrigin(iOwner, iSlot))
 }
 
-bool:necro_command_destination(iOwner, iSelfSlot, bool:bHeavy, const Float:vOrigin[3], Float:vDestination[3], &iTarget, &bool:bReturning)
+bool:necro_command_destination(iMinion, iOwner, iSelfSlot, bool:bHeavy, const Float:vOrigin[3], Float:vDestination[3], &iTarget, &bool:bReturning)
 {
 	new Float:vOwnerOrigin[3]
 	get_entvar(iOwner, var_origin, vOwnerOrigin)
@@ -2645,7 +2931,8 @@ bool:necro_command_destination(iOwner, iSelfSlot, bool:bHeavy, const Float:vOrig
 			if (necro_valid_manual_target(iOwner, iShootTarget))
 				get_entvar(iShootTarget, var_origin, vShootOrigin)
 
-			if (!necro_valid_manual_target(iOwner, iShootTarget) || get_distance_f(vOrigin, vShootOrigin) > HYDRA_SPIT_RANGE)
+			if (!necro_valid_manual_target(iOwner, iShootTarget) || get_distance_f(vOrigin, vShootOrigin) > HYDRA_SPIT_RANGE
+				|| !necro_hydra_can_see(Player[iOwner][PlrMinionEnt][iSelfSlot], vOrigin, iShootTarget))
 			{
 				necro_hold_position(iOwner, iSelfSlot, vOrigin)
 				iTarget = 0
@@ -2674,16 +2961,19 @@ bool:necro_command_destination(iOwner, iSelfSlot, bool:bHeavy, const Float:vOrig
 			new Float:fStopDistance = 60.0
 			if (bHeavy)
 				fStopDistance = HEAVY_FOLLOW_STOP_DISTANCE
-			else
-				necro_get_formation_point(iOwner, iSelfSlot, vDestination)
+			new Float:fOwnerDistance = get_distance_f(vOrigin, vOwnerOrigin)
+			new bool:bOutsideOwnerSlack = bool:(fOwnerDistance > MINION_SPAWN_DISTANCE + MINION_FORMATION_OWNER_SLACK)
+			new bool:bClimbingZergling = bool:(!bHeavy && g_bMinionClimb[iMinion])
+			if (!bHeavy && (bOutsideOwnerSlack || Player[iOwner][PlrMinionWalking][iSelfSlot] || bClimbingZergling))
+				necro_get_formation_point(iMinion, iOwner, iSelfSlot, vOwnerOrigin, vDestination)
 
 			new Float:fDistance = get_distance_f(vOrigin, vDestination)
-			if (!Player[iOwner][PlrMinionWalking][iSelfSlot] && fDistance > MINION_FORMATION_LEASH && get_distance_f(vOrigin, vOwnerOrigin) > MINION_SPAWN_DISTANCE + MINION_FORMATION_OWNER_SLACK)
+			if (!Player[iOwner][PlrMinionWalking][iSelfSlot] && fDistance > MINION_FORMATION_LEASH && bOutsideOwnerSlack)
 				Player[iOwner][PlrMinionWalking][iSelfSlot] = true
 			else if (Player[iOwner][PlrMinionWalking][iSelfSlot] && fDistance <= fStopDistance)
 				Player[iOwner][PlrMinionWalking][iSelfSlot] = false
 
-			if (!Player[iOwner][PlrMinionWalking][iSelfSlot])
+			if (!Player[iOwner][PlrMinionWalking][iSelfSlot] && !bClimbingZergling)
 				xs_vec_copy(vOrigin, vDestination)
 		}
 	}
@@ -2720,6 +3010,17 @@ get_entity_center(iEnt, Float:vCenter[3])
 	vCenter[2] = (vMins[2] + vMaxs[2]) * 0.5
 }
 
+bool:necro_hydra_can_see(iHydra, const Float:vOrigin[3], iTarget)
+{
+	new Float:vStart[3], Float:vEnd[3], Float:fFraction
+	xs_vec_copy(vOrigin, vStart)
+	vStart[2] += HYDRA_SPIT_HEIGHT
+	get_entity_center(iTarget, vEnd)
+	necro_spit_trace_world(vStart, vEnd, iHydra)
+	get_tr2(0, TR_flFraction, fFraction)
+	return bool:(fFraction >= 1.0 || get_tr2(0, TR_pHit) == iTarget)
+}
+
 bool:necro_start_heavy_spit(iHeavyEnt, const Float:vOrigin[3], iTarget, bool:bMoveOrder=false)
 {
 	if (g_bMinionClimb[iHeavyEnt])
@@ -2743,7 +3044,7 @@ bool:necro_start_heavy_spit(iHeavyEnt, const Float:vOrigin[3], iTarget, bool:bMo
 	xs_vec_copy(vOrigin, vSelfOrigin)
 	xs_vec_copy(vOrigin, vStart)
 	vStart[2] += HYDRA_SPIT_HEIGHT
-	engfunc(EngFunc_TraceLine, vStart, vTargetOrigin, IGNORE_MONSTERS, iHeavyEnt, 0)
+	necro_spit_trace_world(vStart, vTargetOrigin, iHeavyEnt)
 	get_tr2(0, TR_flFraction, fFraction)
 
 	if (fDistance <= HEAVY_ATTACK_RANGE || fDistance > HYDRA_SPIT_RANGE || (1.0 - fFraction) * fDistance > SPIT_CLEAR_TOLERANCE)
@@ -2792,18 +3093,18 @@ bool:necro_launch_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], const Float:vT
 	new Float:vBody[3], Float:fStartFraction
 	xs_vec_copy(vSelfOrigin, vBody)
 	vBody[2] += HYDRA_SPIT_HEIGHT
-	engfunc(EngFunc_TraceLine, vBody, vStart, IGNORE_MONSTERS, iHeavyEnt, 0)
+	necro_spit_trace_world(vBody, vStart, iHeavyEnt)
 	get_tr2(0, TR_flFraction, fStartFraction)
 	if (fStartFraction < 1.0)
 		xs_vec_copy(vBody, vStart)
 
 	engfunc(EngFunc_SetModel, iSpitEnt, MODEL_SPIT)
 	engfunc(EngFunc_SetOrigin, iSpitEnt, vStart)
-	engfunc(EngFunc_SetSize, iSpitEnt, Float:{-5.0, -5.0, -5.0}, Float:{5.0, 5.0, 5.0})
+	engfunc(EngFunc_SetSize, iSpitEnt, Float:{-SPIT_HALF_SIZE, -SPIT_HALF_SIZE, -SPIT_HALF_SIZE}, Float:{SPIT_HALF_SIZE, SPIT_HALF_SIZE, SPIT_HALF_SIZE})
 	set_entvar(iSpitEnt, var_origin, vStart)
 	set_entvar(iSpitEnt, var_solid, SOLID_TRIGGER)
 	set_entvar(iSpitEnt, var_movetype, MOVETYPE_NOCLIP)
-	set_entvar(iSpitEnt, var_vuser1, vStart)
+	set_entvar(iSpitEnt, var_vuser1, vBody)
 	set_entvar(iSpitEnt, var_rendermode, kRenderNormal)
 	set_entvar(iSpitEnt, var_gravity, 0.0)
 	set_entvar(iSpitEnt, var_classname, _CLASSNAME_MINION_SPIT)
@@ -2827,7 +3128,6 @@ bool:necro_launch_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], const Float:vT
 	set_entvar(iSpitEnt, var_angles, vAngles)
 
 	SetThink(iSpitEnt, "spit_think")
-	SetTouch(iSpitEnt, "spit_touch")
 	return true
 }
 
@@ -2838,11 +3138,13 @@ bool:necro_release_heavy_spit(iHeavyEnt, iOwner, const Float:vOrigin[3])
 		return false
 
 	set_entvar(iHeavyEnt, var_npcspit, 0)
-	if (is_nullent(iTarget) || (get_entvar(iTarget, var_flags) & FL_KILLME))
+	if (!necro_valid_manual_target(iOwner, iTarget) || !necro_hydra_can_see(iHeavyEnt, vOrigin, iTarget))
 		return false
 
-	new Float:vTargetOrigin[3]
+	new Float:vTargetOrigin[3], Float:vSelfOrigin[3]
 	get_entity_center(iTarget, vTargetOrigin)
+	xs_vec_copy(vOrigin, vSelfOrigin)
+	npc_TurnToTarget(iHeavyEnt, vSelfOrigin, vTargetOrigin)
 
 	new Float:vNearOrigin[3]
 	new Float:fSpitSpeed = find_necro_target(iOwner, vOrigin, HYDRA_CLOSE_RANGE, 0, vNearOrigin) ? HYDRA_SLOW_SPIT_SPEED : HYDRA_SPIT_SPEED
@@ -3026,6 +3328,9 @@ necro_minion_think(iMinion, bool:bHeavy)
 
 	new Float:fGameTime = get_gametime(), Float:vOrigin[3], Float:vDestination[3]
 	get_entvar(iMinion, var_origin, vOrigin)
+	g_bThinkHeld = necro_minion_is_held(iMinion)
+	if (kc_player_in_darkness(iOwner))
+		necro_darkness_follow(iOwner)
 
 	if (bHeavy && g_bUltraBurrowed[iMinion])
 	{
@@ -3045,17 +3350,35 @@ necro_minion_think(iMinion, bool:bHeavy)
 		return
 	}
 
-	if (bHeavy && g_fUltraWakeUntil[iMinion] > fGameTime)
+	if (bHeavy && g_fUltraWakeUntil[iMinion] > 0.0)
 	{
-		minion_halt(iMinion)
-		set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
-		return
+		if (g_fUltraWakeUntil[iMinion] > fGameTime)
+		{
+			minion_halt(iMinion)
+			set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
+			return
+		}
+
+		g_fUltraWakeUntil[iMinion] = 0.0
+		if (Player[iOwner][PlrMinionEnt][MINION_SLOT_HEAVY] == iMinion)
+		{
+			Player[iOwner][PlrNpcAction][MINION_SLOT_HEAVY] = NPC_ACTION_FOLLOW
+			Player[iOwner][PlrNpcActionTarget][MINION_SLOT_HEAVY] = 0
+			Player[iOwner][PlrMoveWindupTarget][MINION_SLOT_HEAVY] = 0
+			Player[iOwner][PlrMinionWalking][MINION_SLOT_HEAVY] = true
+		}
 	}
 
 	necro_rage_check_end(iMinion, fGameTime)
 
 	if (necro_climb_expired(iMinion))
 		return
+
+	if (g_bThinkHeld && !(get_entvar(iMinion, var_flags) & FL_ONGROUND))
+	{
+		minion_play_idle(iMinion)
+		return
+	}
 
 	if (necro_minion_is_frozen(iMinion))
 	{
@@ -3068,8 +3391,6 @@ necro_minion_think(iMinion, bool:bHeavy)
 		set_entvar(iMinion, var_nextthink, fGameTime + MINION_STATUS_TICK)
 		return
 	}
-
-	g_bThinkHeld = necro_minion_is_held(iMinion)
 
 	if (necro_minion_is_blind(iMinion) || necro_owner_blind(iMinion))
 	{
@@ -3097,6 +3418,12 @@ necro_minion_think(iMinion, bool:bHeavy)
 			set_entvar(iMinion, var_health, floatmin(fMaxHealth, fHealth + MINION_REGEN_RATE * fDt))
 		}
 		set_entvar(iMinion, var_fuser2, fGameTime)
+	}
+
+	if (g_bThinkHeld)
+	{
+		minion_play_idle(iMinion)
+		return
 	}
 
 	if (Player[iOwner][PlrModeChangeAfterLanding] != MODE_CHANGE_NONE)
@@ -3200,16 +3527,10 @@ necro_minion_think(iMinion, bool:bHeavy)
 		}
 	}
 
-	necro_command_destination(iOwner, iAttackSlot, bHeavy, vOrigin, vDestination, iTarget, bReturning)
+	necro_command_destination(iMinion, iOwner, iAttackSlot, bHeavy, vOrigin, vDestination, iTarget, bReturning)
 
 	new bool:bRiderTarget
-	if (kc_player_in_darkness(iOwner))
-	{
-		get_entvar(iOwner, var_origin, vDestination)
-		iTarget = 0
-		bReturning = false
-	}
-	else if (bHeavy && Player[iOwner][PlrNpcAction][MINION_SLOT_HEAVY] != NPC_ACTION_FOLLOW)
+	if (bHeavy && Player[iOwner][PlrNpcAction][MINION_SLOT_HEAVY] != NPC_ACTION_FOLLOW)
 	{
 		for (new iPlayer = 1; iPlayer <= MaxClients; iPlayer++)
 		{
@@ -3298,6 +3619,8 @@ bool:necro_move_to_destination(iMinion, bool:bHeavy, Float:vOrigin[3], Float:vDe
 	new Float:fFlatDistance = floatsqroot((vDestination[0] - vOrigin[0]) * (vDestination[0] - vOrigin[0]) + (vDestination[1] - vOrigin[1]) * (vDestination[1] - vOrigin[1]))
 	if (g_bThinkHeld || get_distance_f(vOrigin, vDestination) <= fArrivalDistance || (bFollowing && fFlatDistance <= 40.0))
 	{
+		if (bFollowing && (get_entvar(iMinion, var_flags) & FL_ONGROUND))
+			minion_halt(iMinion)
 		minion_play_idle(iMinion)
 		return true
 	}
@@ -3952,6 +4275,9 @@ bool:necro_move_mode_attack(iMinion, iOwner, iSlot, bool:bHeavy, const Float:vOr
 			get_entvar(iWindupTarget, var_origin, vWindupOrigin)
 			if (get_distance_f(vOrigin, vWindupOrigin) <= fRange)
 				necro_attack_entity(iMinion, iOwner, iWindupTarget, bHeavy)
+
+			if (get_entvar(iMinion, var_flags) & FL_KILLME)
+				return true
 		}
 
 		Player[iOwner][PlrMoveIgnoreTarget][iSlot] = iWindupTarget
@@ -3995,9 +4321,27 @@ public necro_heavy_think(iHeavyEnt)
 	necro_minion_think(iHeavyEnt, true)
 }
 
+necro_burrow_rock_damage(iRock, iInflictor, iAttacker, Float:fDamage, iDmgBits)
+{
+	if (!is_entity_player(iAttacker) || iInflictor != iAttacker || !(iDmgBits & DMG_BULLET) || fDamage <= 0.0)
+		return
+
+	new iMinion = get_entvar(iRock, var_iuser1)
+	if (iMinion && is_entity(iMinion) && g_bUltraHidden[iMinion]
+		&& g_iUltraBurrowRocks[iMinion][get_entvar(iRock, var_iuser2)] == iRock)
+		ExecuteHamB(Ham_TakeDamage, iMinion, iRock, iAttacker, fDamage, DMG_CLUB)
+}
+
 public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits)
 {
-	if (get_entvar(iMinionEnt, var_impulse) != IMPULSE_MINION)
+	new iImpulse = get_entvar(iMinionEnt, var_impulse)
+	if (iImpulse == IMPULSE_NECRO_BURROW_ROCK)
+	{
+		necro_burrow_rock_damage(iMinionEnt, iInflictor, iAttacker, fDamage, iDmgBits)
+		return HAM_SUPERCEDE
+	}
+
+	if (iImpulse != IMPULSE_MINION)
 		return HAM_IGNORED
 
 	if (get_entvar(iMinionEnt, var_flags) & FL_KILLME)
@@ -4009,7 +4353,10 @@ public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits
 	if (!is_entity_player(iOwner))
 		return HAM_IGNORED
 
-	if (g_bUltraHidden[iMinionEnt])
+	new bool:bBurrowHit = bool:(g_bUltraHidden[iMinionEnt] && is_entity(iInflictor)
+		&& get_entvar(iInflictor, var_impulse) == IMPULSE_NECRO_BURROW_ROCK
+		&& get_entvar(iInflictor, var_iuser1) == iMinionEnt)
+	if (g_bUltraHidden[iMinionEnt] && !bBurrowHit)
 		return HAM_SUPERCEDE
 
 	if (iDmgBits & DMG_NPC_HEAL)
@@ -4026,7 +4373,7 @@ public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits
 	new iDamagedSlot, iDamagedOwner
 	necro_find_minion_slot(iMinionEnt, iDamagedOwner, iDamagedSlot)
 
-	if (is_entity_player(iAttacker))
+	if (!bBurrowHit && is_entity_player(iAttacker))
 	{
 		if (Player[iOwner][PlrTeam] == Player[iAttacker][PlrTeam] && iOwner != iAttacker)
 		{
@@ -4046,19 +4393,32 @@ public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits
 	if (!g_bMinionDot && (iDmgBits & DMG_ACID) && fDamage > 0.0)
 		necro_minion_acid_hit(iMinionEnt, bool:(iDmgBits & DMG_NPC_ACID))
 
-	if (g_bMinionDot)
+	if (g_bMinionDot || bBurrowHit)
 	{
 		if (fDamage < fHealth)
 		{
 			set_entvar(iMinionEnt, var_health, fHealth - fDamage)
 			set_entvar(iMinionEnt, var_fuser3, fGameTime)
 			necro_show_damage(iAttacker, iOwner, iMinionEnt, fDamage)
+			if (bBurrowHit)
+			{
+				get_entvar(iInflictor, var_origin, vOrigin)
+				send_msg_TE_BLOODSPRITE(vOrigin, g_pBloodSpraySpr, g_pBloodSpr, MINION_BLOOD_COLOR, 5)
+			}
 			return HAM_SUPERCEDE
 		}
 	}
 	else if (iDmgBits & DMG_NPC_HOLD)
 	{
-		necro_minion_hold(iMinionEnt, fDamage, bool:(iDmgBits & DMG_NPC_ACID), bool:(iDmgBits & DMG_NPC_NOGLOW))
+		new bool:bTelekinesis = bool:(iDmgBits & DMG_ENERGYBEAM)
+		if (bTelekinesis)
+		{
+			g_fMinionTelekinesisGlowUntil[iMinionEnt] = fGameTime + 1.0
+			if (necro_minion_is_frozen(iMinionEnt))
+				necro_minion_unfreeze(iMinionEnt)
+		}
+
+		necro_minion_hold(iMinionEnt, fDamage, bool:(iDmgBits & DMG_NPC_ACID), bTelekinesis || bool:(iDmgBits & DMG_NPC_NOGLOW))
 		return HAM_SUPERCEDE
 	}
 	else if (iDmgBits & DMG_NPC_BLIND)
@@ -4170,8 +4530,53 @@ bool:necro_minion_is_blind(iMinion)
 
 necro_minion_blind(iMinion)
 {
-	g_fMinionBlindUntil[iMinion] = get_gametime() + MINION_BLIND_TIME
+	new Float:fGameTime = get_gametime()
+	g_fMinionBlindUntil[iMinion] = fGameTime + MINION_BLIND_TIME
 	necro_minion_update_glow(iMinion)
+
+	if (g_iMinionBlindEffect[iMinion])
+		return
+
+	new iEffect = rg_create_entity(SZ_INFO_TARGET)
+	if (is_nullent(iEffect))
+		return
+
+	engfunc(EngFunc_SetModel, iEffect, MODEL_MINION_BLIND)
+	set_entvar(iEffect, var_classname, CLASS_MINION_BLIND)
+	set_entvar(iEffect, var_movetype, MOVETYPE_NONE)
+	set_entvar(iEffect, var_solid, SOLID_NOT)
+	set_entvar(iEffect, var_owner, iMinion)
+	set_entvar(iEffect, var_rendermode, kRenderTransAdd)
+	set_entvar(iEffect, var_renderamt, 255.0)
+	set_entvar(iEffect, var_animtime, fGameTime)
+	set_entvar(iEffect, var_framerate, 1.0)
+	g_iMinionBlindEffect[iMinion] = iEffect
+	SetThink(iEffect, "necro_blind_effect_think")
+	necro_blind_effect_think(iEffect)
+}
+
+public necro_blind_effect_think(iEffect)
+{
+	new iMinion = get_entvar(iEffect, var_owner)
+	if (!is_entity(iMinion) || get_entvar(iMinion, var_impulse) != IMPULSE_MINION || g_iMinionBlindEffect[iMinion] != iEffect)
+	{
+		rg_remove_entity(iEffect)
+		return
+	}
+
+	if (!necro_minion_is_blind(iMinion) || g_bUltraHidden[iMinion] || (get_entvar(iMinion, var_flags) & FL_KILLME))
+	{
+		g_iMinionBlindEffect[iMinion] = 0
+		rg_remove_entity(iEffect)
+		return
+	}
+
+	new Float:vOrigin[3]
+	get_entvar(iMinion, var_origin, vOrigin)
+	vOrigin[2] += get_entvar(iMinion, var_npctype) == 0 ? 26.0 : 48.0
+
+	engfunc(EngFunc_SetOrigin, iEffect, vOrigin)
+	set_entvar(iEffect, var_nextthink, floatmin(g_fMinionBlindUntil[iMinion], get_gametime() + 0.05))
 }
 
 bool:necro_minion_is_held(iMinion)
@@ -4181,6 +4586,8 @@ bool:necro_minion_is_held(iMinion)
 
 necro_minion_hold(iMinion, Float:fTime, bool:bAcid, bool:bNoGlow)
 {
+	necro_climb_end(iMinion)
+
 	if (!bNoGlow || !necro_minion_is_held(iMinion))
 	{
 		g_bMinionHoldAcid[iMinion] = bAcid
@@ -4257,13 +4664,7 @@ necro_minion_update_glow(iMinion)
 		set_entvar(iMinion, var_rendercolor, Float:{ACID_COLOR_R.0, ACID_COLOR_G.0, ACID_COLOR_B.0})
 		set_entvar(iMinion, var_renderamt, 16.0)
 	}
-	else if (necro_minion_is_blind(iMinion))
-	{
-		set_entvar(iMinion, var_rendermode, kRenderNormal)
-		set_entvar(iMinion, var_renderfx, kRenderFxGlowShell)
-		set_entvar(iMinion, var_rendercolor, Float:{255.0, 255.0, 255.0})
-		set_entvar(iMinion, var_renderamt, 16.0)
-	}
+
 	else
 		set_entvar(iMinion, var_renderfx, kRenderFxNone)
 }
@@ -4294,9 +4695,11 @@ necro_minion_reset_status(iMinion)
 	g_fMinionChilledUntil[iMinion] = 0.0
 	g_fMinionSlowUntil[iMinion] = 0.0
 	g_fMinionBlindUntil[iMinion] = 0.0
+	g_iMinionBlindEffect[iMinion] = 0
 	g_fMinionAcidUntil[iMinion] = 0.0
 	g_fMinionPainStart[iMinion] = 0.0
 	g_fMinionHoldUntil[iMinion] = 0.0
+	g_fMinionTelekinesisGlowUntil[iMinion] = 0.0
 	g_iMinionBurnCycles[iMinion] = 0
 	g_iMinionBurnAttacker[iMinion] = 0
 	g_fMinionBurnNextTick[iMinion] = 0.0
@@ -4311,7 +4714,7 @@ necro_minion_reset_status(iMinion)
 	g_bUltraHidden[iMinion] = false
 	g_fUltraBuryDoneAt[iMinion] = 0.0
 	g_fUltraBurrowToggleAt[iMinion] = 0.0
-	g_iUltraBurrowMark[iMinion] = 0
+	arrayset(g_iUltraBurrowRocks[iMinion], 0, ULTRALISK_BURROW_ROCK_COUNT)
 	g_fUltraWakeUntil[iMinion] = 0.0
 }
 
@@ -4427,7 +4830,14 @@ bool:necro_minion_freeze(iMinion)
 	vVelocity[1] = 0.0
 	set_entvar(iMinion, var_velocity, vVelocity)
 	set_entvar(iMinion, var_npctarget, 0)
-	set_entvar(iMinion, var_framerate, 0.0)
+	if (g_fUltraWakeUntil[iMinion] > fGameTime)
+	{
+		set_entvar(iMinion, var_sequence, 0)
+		set_entvar(iMinion, var_animtime, fGameTime)
+		set_entvar(iMinion, var_frame, 0.0)
+	}
+	if (!g_bUltraBurrowed[iMinion])
+		set_entvar(iMinion, var_framerate, 0.0)
 	set_entvar(iMinion, var_nextthink, fGameTime + MINION_STATUS_TICK)
 
 	engfunc(EngFunc_EmitSound, iMinion, CHAN_BODY, SOUND_FROST_HIT, 1.0, ATTN_NORM, 0, PITCH_HIGH)
@@ -4467,7 +4877,8 @@ necro_minion_unfreeze(iMinion)
 {
 	g_fMinionFrozenUntil[iMinion] = 0.0
 	necro_minion_remove_iceblock(iMinion, true)
-	set_entvar(iMinion, var_framerate, 1.0)
+	if (!g_bUltraBurrowed[iMinion])
+		set_entvar(iMinion, var_framerate, 1.0)
 	set_entvar(iMinion, var_nextthink, get_gametime() + MINION_STATUS_TICK)
 	g_fMinionChilledUntil[iMinion] = get_gametime() + CHILL_TIME
 	necro_minion_update_glow(iMinion)
@@ -4494,7 +4905,8 @@ necro_minion_burn(iMinion, iAttacker)
 		if (g_fMinionFrozenUntil[iMinion] > 0.0)
 		{
 			necro_minion_remove_iceblock(iMinion, true)
-			set_entvar(iMinion, var_framerate, 1.0)
+			if (!g_bUltraBurrowed[iMinion])
+				set_entvar(iMinion, var_framerate, 1.0)
 		}
 
 		g_fMinionFrozenUntil[iMinion] = 0.0
@@ -4602,7 +5014,8 @@ public npc_Classify(const iEnt)
 	if (is_nullent(iEnt))
 		return HAM_IGNORED
 
-	if (get_entvar(iEnt, var_impulse) != IMPULSE_MINION)
+	new iImpulse = get_entvar(iEnt, var_impulse)
+	if (iImpulse != IMPULSE_MINION && iImpulse != IMPULSE_NECRO_BURROW_ROCK)
 		return HAM_IGNORED
 
 	SetHamReturnInteger(7) // CLASS_ALIEN_MONSTER
@@ -4760,7 +5173,7 @@ create_zergling(Float:vOrigin[3], Float:vAngles[3], iOwner, iSlot = 0)
 	necro_minion_reset_status(iMinionEnt)
 
 	engfunc(EngFunc_SetOrigin, iMinionEnt, vOrigin)
-	engfunc(EngFunc_SetModel, iMinionEnt, MODEL_ZERGLING)
+	engfunc(EngFunc_SetModel, iMinionEnt, iTeam == _:TEAM_CT ? MODEL_RAPTOR : MODEL_SWARMLING)
 	engfunc(EngFunc_SetSize, iMinionEnt, Float:{-ZERGLING_HULL_RADIUS, -ZERGLING_HULL_RADIUS, 0.0}, Float:{ZERGLING_HULL_RADIUS, ZERGLING_HULL_RADIUS, 20.0})
 
 	set_entvar(iMinionEnt, var_origin, vOrigin)

@@ -231,6 +231,7 @@ public plugin_init()
 	RegisterHam(Ham_Weapon_SecondaryAttack, "weapon_knife", "fw_SecondaryAttack_Pre")
 	RegisterHam(Ham_Weapon_SecondaryAttack, "weapon_knife", "fw_SecondaryAttack_Post", 1)
 	RegisterHam(Ham_TakeDamage, "player", "fw_PlayerDamage")
+	RegisterHam(Ham_TakeDamage, "env_explosion", "fw_MinionDamage", 1)
 	RegisterHookChain(RG_CBasePlayer_TraceAttack, "RG_CBasePlayer_TraceAttack_Pre")
 	RegisterHam(Ham_TraceAttack, "env_explosion", "fw_MinionTraceAttack")
 	RegisterHookChain(RG_CBasePlayerWeapon_SendWeaponAnim, "RG_CBasePlayerWeapon_SendWeaponAnim_Pre")
@@ -561,22 +562,41 @@ public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 	{
 		if (Player[iAttacker][Knife] == g_iKnifeId)
 		{
-			if(Player[iAttacker][AttackSpeed] <= 6)
-				Player[iAttacker][AttackSpeed]++
-			PlayerF[iAttacker][AttackSpeedTime] = get_gametime() + 3.0
-
-			PlayerF[iAttacker][DamageCounter] += fDamage
-			if (PlayerF[iAttacker][DamageCounter] >= ICICLE_AMMO_ADD_DMG)
-			{
-				try_increase_icicles_ammo(iAttacker)
-				PlayerF[iAttacker][DamageCounter] = 0.0
-				Player[iAttacker][GotIcicleForDmg] = true
-			}
-			else Player[iAttacker][GotIcicleForDmg] = false
+			frost_track_hit(iAttacker, fDamage)
 		}
 	}
 
 	return HAM_IGNORED
+}
+
+public fw_MinionDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
+{
+	if (fDamage <= 0.0 || !is_entity_player(iAttacker)
+		|| Player[iAttacker][Knife] != g_iKnifeId || get_user_weapon(iAttacker) != CSW_KNIFE)
+		return HAM_IGNORED
+
+	if (!(iFlags & DMG_BULLET) || iAttacker != iInflictor || get_entvar(iVictim, var_impulse) != IMPULSE_MINION
+		|| get_entvar(iVictim, var_skin) + 1 == get_member(iAttacker, m_iTeam)
+		|| (GetHamReturnStatus() == HAM_SUPERCEDE && !(get_entvar(iVictim, var_flags) & FL_KILLME)))
+		return HAM_IGNORED
+
+	frost_track_hit(iAttacker, fDamage)
+	return HAM_IGNORED
+}
+
+frost_track_hit(iAttacker, Float:fDamage)
+{
+	if (Player[iAttacker][AttackSpeed] <= 6)
+		Player[iAttacker][AttackSpeed]++
+	PlayerF[iAttacker][AttackSpeedTime] = get_gametime() + 3.0
+
+	PlayerF[iAttacker][DamageCounter] += fDamage
+	Player[iAttacker][GotIcicleForDmg] = PlayerF[iAttacker][DamageCounter] >= ICICLE_AMMO_ADD_DMG
+	if (Player[iAttacker][GotIcicleForDmg])
+	{
+		try_increase_icicles_ammo(iAttacker)
+		PlayerF[iAttacker][DamageCounter] = 0.0
+	}
 }
 
 public RG_CBasePlayerWeapon_SendWeaponAnim_Pre(const iItem, iAnim, iSkiplocal)
@@ -931,6 +951,19 @@ public ice_clone_think(iCloneEnt)
 		try_increase_icicles_ammo(iOwner)
 	}
 
+	iTarget = NULLENT
+	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vOrigin, FROST_RADIUS)))
+	{
+		if (iTarget <= MaxClients || !(get_entvar(iTarget, var_flags) & FL_MONSTER) || get_entvar(iTarget, var_skin) + 1 == iTeam)
+			continue
+
+		new Float:vMonsterOrigin[3]
+		get_entvar(iTarget, var_origin, vMonsterOrigin)
+
+		ExecuteHamB(Ham_TakeDamage, iTarget, iCloneEnt, iOwner, 0.0,
+			calc_freeze_level_by_distance(get_distance_f(vMonsterOrigin, vOrigin), FROST_RADIUS) == 2 ? DMG_FREEZE : DMG_SLOWFREEZE)
+	}
+
 	if (get_entvar(iCloneEnt, var_clone_buffed) && is_user_alive(iOwner))
 	{
 		new Float:vViewOfs[3], Float:vAimOrigin[3], Float:vAimAngles[3]
@@ -990,6 +1023,15 @@ public ice_clone_touch(iEnt, iOther)
 					kc_player_freeze(iOther, FREEZE_TIME, iOwner)
 			}
 
+			ice_clone_remove(iEnt)
+		}
+	}
+	else if (iOther > MaxClients && is_entity(iOther) && (get_entvar(iOther, var_flags) & FL_MONSTER))
+	{
+		new iOwner = get_entvar(iEnt, var_owner)
+		if (get_user_team(iOwner) != get_entvar(iOther, var_skin) + 1)
+		{
+			ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, 0.0, DMG_FREEZE)
 			ice_clone_remove(iEnt)
 		}
 	}

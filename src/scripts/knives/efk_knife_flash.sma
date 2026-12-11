@@ -96,6 +96,7 @@ enum _:Player_Properties
 {
 	PlrKnife,
 	PlrLastBlinded,
+	PlrLastBlindedMinion,
 	PlrBugCuts,
 	bool:PlrFlashedSomeone
 }
@@ -103,7 +104,7 @@ enum _:Player_Properties
 #define Player[%1][%2]	g_player_data[%1 - 1][%2]
 
 new
-g_iKnifeId, g_player_data[MAX_PLAYERS][Player_Properties], Float:g_fBlindedTime[MAX_PLAYERS + 1], Float:g_fMinionCritUntil[MAX_ENTITIES_NUM + 1], g_iMinionCritBy[MAX_ENTITIES_NUM + 1],
+g_iKnifeId, g_player_data[MAX_PLAYERS][Player_Properties], Float:g_fBlindedTime[MAX_PLAYERS + 1], Float:g_fMinionCritUntil[MAX_ENTITIES_NUM + 1], Float:g_fMinionCritSpawnedAt[MAX_ENTITIES_NUM + 1], g_iMinionCritUserId[MAX_ENTITIES_NUM + 1],
 sprSmokebeam, sprBloodSpray, sprBlood,
 g_pKnifeVStr, g_pKnifePMdl
 
@@ -172,6 +173,7 @@ public plugin_init()
 public client_disconnected(iPlayer)
 {
 	Player[iPlayer][PlrLastBlinded] = 0
+	Player[iPlayer][PlrLastBlindedMinion] = 0
 
 	new iEnt = NULLENT
 	while ((iEnt = rg_find_ent_by_class(iEnt, CLASSNAME_BUG))) {
@@ -214,11 +216,12 @@ public fw_MinionDamage(iMinion, iInflictor, iAttacker, Float:fDamage, iFlags)
 	if (GetHamReturnStatus() == HAM_SUPERCEDE || is_nullent(iMinion) || get_entvar(iMinion, var_impulse) != IMPULSE_MINION)
 		return HAM_IGNORED
 
-	if (!is_entity_player(iAttacker) || iInflictor != iAttacker || g_iMinionCritBy[iMinion] != iAttacker
-		|| g_fMinionCritUntil[iMinion] <= get_gametime() || !(iFlags & DMG_BULLET) || get_user_weapon(iAttacker) != CSW_KNIFE)
+	if (!is_entity_player(iAttacker) || iInflictor != iAttacker || !(iFlags & DMG_BULLET)
+		|| !flash_minion_mark_active(iAttacker, iMinion))
 		return HAM_IGNORED
 
-	if (get_entvar(iMinion, var_skin) + 1 == get_member(iAttacker, m_iTeam))
+	new iWeapon = get_member(iAttacker, m_pActiveItem)
+	if (is_nullent(iWeapon) || get_member(iWeapon, m_iId) != WEAPON_KNIFE)
 		return HAM_IGNORED
 
 	if (fDamage < BLIND_DAMAGE)
@@ -273,6 +276,26 @@ public efk_status_draw(iPlayer, iSubject)
 {
 	if (!Player[iSubject][PlrFlashedSomeone])
 		return PLUGIN_CONTINUE
+
+	new iMinion = Player[iSubject][PlrLastBlindedMinion]
+	if (flash_minion_mark_active(iSubject, iMinion))
+	{
+		new iOwner = get_entvar(iMinion, var_npcowner)
+		if (is_entity_player(iOwner) && is_user_connected(iOwner))
+		{
+			new szUnit[32]
+			switch (get_entvar(iMinion, var_npctype))
+			{
+				case 1: formatex(szUnit, charsmax(szUnit), "%L", iPlayer, "FLASH_BLIND_ULTRALISK")
+				case 2: formatex(szUnit, charsmax(szUnit), "%L", iPlayer, "FLASH_BLIND_HYDRALISK")
+				default: formatex(szUnit, charsmax(szUnit), "%L", iPlayer, "FLASH_BLIND_ZERGLING")
+			}
+			set_hudmessage(255, 255, 255, -1.0, -0.30, 0, 0.0, 0.1, 0.1, 0.0, HUDCHANNEL_STATUS)
+			show_hudmessage(iPlayer, "%L", iPlayer, "CRIT_BLIND_MINION", szUnit, iOwner, g_fMinionCritUntil[iMinion] - get_gametime())
+			return PLUGIN_CONTINUE
+		}
+	}
+	Player[iSubject][PlrLastBlindedMinion] = 0
 
 	for (new i = 1; i <= MaxClients; i++)
 	{
@@ -368,7 +391,9 @@ public fw_SecondaryAttack(iWeapon)
 		{
 			ExecuteHamB(Ham_TakeDamage, iMinion, iPlayer, iPlayer, 0.0, DMG_NPC_BLIND)
 			g_fMinionCritUntil[iMinion] = get_gametime() + BLIND_TIME
-			g_iMinionCritBy[iMinion] = iPlayer
+			g_fMinionCritSpawnedAt[iMinion] = get_entvar(iMinion, var_npcspawntime)
+			g_iMinionCritUserId[iMinion] = get_user_userid(iPlayer)
+			Player[iPlayer][PlrLastBlindedMinion] = iMinion
 
 			client_cmd(iPlayer, "spk %s", SOUND_FLASH)
 			Player[iPlayer][PlrFlashedSomeone] = true
@@ -384,10 +409,16 @@ bool:minion_can_be_flashed(iPlayer, iMinion)
 	if (iMinion <= MaxClients || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME))
 		return false
 
-	if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION)
+	if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || get_entvar(iMinion, var_solid) == SOLID_NOT)
 		return false
 
 	return get_entvar(iMinion, var_skin) + 1 != get_member(iPlayer, m_iTeam)
+}
+
+bool:flash_minion_mark_active(iPlayer, iMinion)
+{
+	return bool:(minion_can_be_flashed(iPlayer, iMinion) && g_iMinionCritUserId[iMinion] == get_user_userid(iPlayer)
+		&& g_fMinionCritUntil[iMinion] > get_gametime() && g_fMinionCritSpawnedAt[iMinion] == Float:get_entvar(iMinion, var_npcspawntime))
 }
 
 public efk_ability(iPlayer, iTarget)
@@ -412,6 +443,7 @@ bool:player_flash(iPlayer, iTarget)
 
 	kc_player_set_override_attacker(iTarget, iPlayer, BLIND_TIME)
 	Player[iTarget][PlrLastBlinded] = iPlayer
+	Player[iPlayer][PlrLastBlindedMinion] = 0
 	g_fBlindedTime[iTarget] = get_gametime() + BLIND_TIME
 	Player[iPlayer][PlrFlashedSomeone] = true
 

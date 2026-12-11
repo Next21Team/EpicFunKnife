@@ -1047,7 +1047,7 @@ public efk_ability2(iPlayer)
 				xs_vec_mul_scalar(vVector, UPPER_PUNCH_REPULSION, vEndOrigin)
 				vEndOrigin[2] = UPPER_PUNCH_FORCE
 
-				set_entvar(pHit, var_flags, get_entvar(iPlayer, var_flags) & ~FL_ONGROUND)
+				set_entvar(pHit, var_flags, get_entvar(pHit, var_flags) & ~FL_ONGROUND)
 				set_entvar(pHit, var_velocity, vEndOrigin)
 
 				kc_player_set_bair(pHit)

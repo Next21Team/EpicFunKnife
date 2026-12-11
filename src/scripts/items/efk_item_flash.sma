@@ -157,7 +157,7 @@ flash_blind_minions(iNadeEnt, const Float:vOrigin[3])
 
 		engfunc(EngFunc_TraceLine, vOrigin, vMinionOrigin, IGNORE_MONSTERS, iNadeEnt, 0)
 		get_tr2(0, TR_flFraction, fFraction)
-		if (fFraction < 1.0)
+		if (fFraction < 1.0 && get_tr2(0, TR_pHit) != iMinion)
 			continue
 
 		ExecuteHamB(Ham_TakeDamage, iMinion, iNadeEnt, iOwner, 0.0, DMG_NPC_BLIND)
