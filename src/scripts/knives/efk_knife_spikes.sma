@@ -353,12 +353,12 @@ public fw_PlayerPreThink(iPlayer)
 	return HAM_IGNORED
 }
 
-public fw_PlayerDamage(iVictim, inflictor, attacker, Float:damage, bits)
+public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 {
 	if (GetHamReturnStatus() == HAM_SUPERCEDE)
 		return HAM_SUPERCEDE
 
-	if ((bits & DMG_FALL) && Player[iVictim][JumpState] == 2 && !entity_in_any_web(iVictim))
+	if ((iFlags & DMG_FALL) && Player[iVictim][JumpState] == 2 && !entity_in_any_web(iVictim))
 	{
 		new Float:fGameTime = get_gametime()
 		if (PlayerF[iVictim][StompAttackTime] > fGameTime)
@@ -432,7 +432,7 @@ public fw_PlayerDamage(iVictim, inflictor, attacker, Float:damage, bits)
 					}
 				}
 
-				SetHamParamFloat(4, floatround(damage / FALLDMGDIVIDER, floatround_floor) + 0.0)
+				SetHamParamFloat(4, floatround(fDamage / FALLDMGDIVIDER, floatround_floor) + 0.0)
 				Player[iVictim][WasFallStompDamage] = true
 
 				PlayerF[iVictim][StompAttackTime] = 0.0
@@ -446,42 +446,35 @@ public fw_PlayerDamage(iVictim, inflictor, attacker, Float:damage, bits)
 		}
 	}
 
-	if (!is_entity_player(attacker))
+	if (!is_entity_player(iAttacker))
 		return HAM_IGNORED
 
 	if (!Player[iVictim][SpikesSpineEnt])
 		return HAM_IGNORED
 
-	if (!(bits & DMG_BULLET))
+	if (Player[iVictim][Team] == Player[iAttacker][Team])
 		return HAM_IGNORED
 
-	if (Player[iVictim][Team] == Player[attacker][Team])
-		return HAM_IGNORED
-
-	if (check_back_hit(iVictim, inflictor))
+	if (iFlags & DMG_BULLET)
 	{
-		SetHamParamFloat(4, floatmin(damage, SPINE_SPIKES_MAX_TAKEDAMAGE))
-
-		if (!kc_player_in_protection(attacker) && attacker == inflictor)
+		if (check_back_hit(iVictim, iInflictor))
 		{
-			kc_player_set_death_reason(attacker, "DEATH_REASON_SPIKES")
-			set_member(attacker, m_LastHitGroup, HIT_GENERIC)
-			ExecuteHamB(Ham_TakeDamage, attacker, Player[iVictim][SpikesSpineEnt], iVictim, SPINE_SPIKES_DAMAGE, DMG_BULLET)
-		}
+			SetHamParamFloat(4, floatmin(fDamage, SPINE_SPIKES_MAX_TAKEDAMAGE))
+			trigger_spikes_spine(iVictim, iAttacker, iInflictor, fDamage)
 
-		if (damage >= 1.0)
-		{
-			remove_spikes_spine(iVictim)
-			set_spikes_spine_cooldown_charge(iVictim)
+			return HAM_OVERRIDE
 		}
-
-		return HAM_OVERRIDE
+	}
+	else if (iFlags & DMG_FALL)
+	{
+		if (get_entvar(iAttacker, var_groundentity) == iVictim)
+			trigger_spikes_spine(iVictim, iAttacker, iInflictor, fDamage)
 	}
 
 	return HAM_IGNORED
 }
 
-public fw_PlayerDamage_Post(iVictim, inflictor, attacker, Float:fDamage, bits)
+public fw_PlayerDamage_Post(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 {
 	if (GetHamReturnStatus() == HAM_SUPERCEDE)
 		return HAM_SUPERCEDE
@@ -489,7 +482,7 @@ public fw_PlayerDamage_Post(iVictim, inflictor, attacker, Float:fDamage, bits)
 	if (!Player[iVictim][IsAlive])
 		return HAM_IGNORED
 
-	if ((bits & DMG_FALL) && (!iVictim || iVictim == attacker))
+	if ((iFlags & DMG_FALL) && (!iVictim || iVictim == iAttacker))
 	{
 		if (Player[iVictim][WasFallStompDamage])
 		{
@@ -845,6 +838,22 @@ public efk_ability3(iPlayer)
 		vVelocity[0] *= -1.0
 		vVelocity[1] *= -1.0
 		set_entvar(iPlayer, var_velocity, vVelocity)
+	}
+}
+
+trigger_spikes_spine(iPlayer, iAttacker, iInflictor, Float:fDamage)
+{
+	if (!kc_player_in_protection(iAttacker) && iAttacker == iInflictor)
+	{
+		kc_player_set_death_reason(iAttacker, "DEATH_REASON_SPIKES")
+		set_member(iAttacker, m_LastHitGroup, HIT_GENERIC)
+		ExecuteHamB(Ham_TakeDamage, iAttacker, Player[iPlayer][SpikesSpineEnt], iPlayer, SPINE_SPIKES_DAMAGE, DMG_BULLET)
+	}
+
+	if (fDamage >= 1.0)
+	{
+		remove_spikes_spine(iPlayer)
+		set_spikes_spine_cooldown_charge(iPlayer)
 	}
 }
 
