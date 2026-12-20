@@ -55,7 +55,7 @@ new const SPIKES_CLASSNAME[] =		"next21_spikes"
 
 #define	SPIKES_NUM			9
 
-#define HIGHJUMP_FORCE		500.0
+#define HIGHJUMP_FORCE		540.0
 #define DROWN_FORCE			440.0
 #define HIGHJUMP_COOLDOWN	12.0
 #define DROWN_COOLDOWN		14.0
