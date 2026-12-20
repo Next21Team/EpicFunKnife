@@ -42,6 +42,7 @@ new const SOUND_KNIFE_SLASH[] =		"next21_efk/spikes_knife_slash.wav"
 
 new const SPIKES_MODEL[] =			"models/next21_efk/spikes_b01.mdl"
 new const SPIKES_SPINE_MODEL[] =	"models/next21_efk/spikes_spine_r2.mdl"
+new const SPRITE_DROWN_MARKER[] =	"sprites/next21_efk/drown_point_v01.spr"
 
 new const SPIKES_UP_SOUND[] =		"next21_efk/spikes_up.wav"
 new const SPIKES_SPINE_SOUND[] =	"next21_efk/spikes_spine.wav"
@@ -58,6 +59,11 @@ new const SPIKES_CLASSNAME[] =		"next21_spikes"
 #define DROWN_FORCE			440.0
 #define HIGHJUMP_COOLDOWN	12.0
 #define DROWN_COOLDOWN		14.0
+
+#define DROWN_MARKER_UPDATE_INTERVAL	0.075
+#define DROWN_MARKER_ARC_ERROR			12.0
+#define DROWN_MARKER_MAX_TRACES			16
+#define DROWN_MARKER_Z_OFFSET			4.0
 
 #define MAX_STOMP_SPIKES		10
 #define FALLDMGDIVIDER			7.0
@@ -111,12 +117,13 @@ enum _:Player_Properties_F
 	Float:StompAttackTime,
 	Float:TrailTime,
 	Float:SpikesDamagedTime,
-	Float:FallDamageRestoreTime
+	Float:FallDamageRestoreTime,
+	Float:DrownMarkerTime
 }
 
 new
 g_iKnifeId, g_player_data[MAX_PLAYERS][Player_Properties], Float:g_player_data_f[MAX_PLAYERS][Player_Properties_F],
-rockGibs, sprSteam, g_pKnifePMdl
+rockGibs, sprSteam, sprDrownMarker, g_pKnifePMdl, Float:g_fWorldGravity
 
 public plugin_precache()
 {
@@ -139,6 +146,7 @@ public plugin_precache()
 
 	rockGibs = precache_model("models/rockgibs.mdl")
 	sprSteam = precache_model("sprites/steam1.spr")
+	sprDrownMarker = precache_model(SPRITE_DROWN_MARKER)
 }
 
 public plugin_init()
@@ -174,12 +182,15 @@ public plugin_init()
 	RegisterHam(Ham_Killed, "player", "fw_PlayerKilled")
 
 	RegisterHookChain(RG_CSGameRules_CleanUpMap, "RG_CSGameRules_CleanUpMap_Post", true)
+
+	bind_pcvar_float(get_cvar_pointer("sv_gravity"), g_fWorldGravity)
 }
 
 public client_putinserver(iPlayer)
 {
 	Player[iPlayer][IsAlive] = 0
 	Player[iPlayer][Team] = 0
+	PlayerF[iPlayer][DrownMarkerTime] = 0.0
 }
 
 public client_disconnected(iPlayer)
@@ -209,6 +220,7 @@ public fw_PlayerSpawn(iPlayer)
 		PlayerF[iPlayer][HighJumpTime] = get_gametime() + RESET_ABIL_AFTER_SPAWN
 		Player[iPlayer][JumpState] = 0
 		Player[iPlayer][FallDamageRestore] = 0
+		PlayerF[iPlayer][DrownMarkerTime] = 0.0
 	}
 }
 
@@ -270,7 +282,18 @@ public fw_PlayerPreThink(iPlayer)
 		remove_trail(iPlayer)
 
 	if (PlayerF[iPlayer][HighJumpTime] >= fGameTime)
+	{
+		PlayerF[iPlayer][DrownMarkerTime] = 0.0
 		return HAM_IGNORED
+	}
+
+	if (PlayerF[iPlayer][DrownMarkerTime] <= fGameTime)
+	{
+		PlayerF[iPlayer][DrownMarkerTime] = fGameTime + DROWN_MARKER_UPDATE_INTERVAL
+
+		if (can_use_drown_jump(iPlayer))
+			draw_drown_jump_marker(iPlayer)
+	}
 
 	static nbut, obut
 	nbut = get_entvar(iPlayer, var_button)
@@ -283,54 +306,15 @@ public fw_PlayerPreThink(iPlayer)
 			if (is_player_slowed(iPlayer, SPEED))
 				return HAM_IGNORED
 
-			static Float:vOrigin[5][3]
-
-			get_entvar(iPlayer, var_origin, vOrigin[0])
-			xs_vec_copy(vOrigin[0], vOrigin[1])
-			xs_vec_copy(vOrigin[0], vOrigin[2])
-			xs_vec_copy(vOrigin[0], vOrigin[3])
-			xs_vec_copy(vOrigin[0], vOrigin[4])
-
-			vOrigin[1][0] -= 16.0
-			vOrigin[1][1] -= 16.0
-
-			vOrigin[2][0] += 16.0
-			vOrigin[2][1] += 16.0
-
-			vOrigin[3][0] -= 16.0
-			vOrigin[3][1] += 16.0
-
-			vOrigin[4][0] += 16.0
-			vOrigin[4][1] -= 16.0
-
-			static Float:fDistance
-			get_entvar(iPlayer, var_gravity, fDistance)
-			fDistance = GRAVITY / (floatmin(1.0, fDistance + 0.2)) * 180.0
-
-			if (Player[iPlayer][JumpState] != 2 &&
-				check_floor_disnace(iPlayer, vOrigin[0], fDistance) && check_floor_disnace(iPlayer, vOrigin[1], fDistance)
-				&& check_floor_disnace(iPlayer, vOrigin[2], fDistance) && check_floor_disnace(iPlayer, vOrigin[3], fDistance)
-				&& check_floor_disnace(iPlayer, vOrigin[4], fDistance))
+			if (can_use_drown_jump(iPlayer))
 			{
 				send_msg_TE_BEAMFOLLOW(iPlayer, sprSteam, 10, 5, {255, 0, 0}, 192)
 
 				engfunc(EngFunc_EmitSound, iPlayer, CHAN_AUTO, SPIKES_JUMP_SOUND, 1.0, ATTN_NORM, 0, PITCH_NORM)
 
-				new Float:vAngles[3]
-				get_entvar(iPlayer, var_v_angle, vAngles)
-				vOrigin[0][0] = 0.0
-				vOrigin[0][1] = 0.0
-				vOrigin[0][2] = -1.0
-
-				if (vAngles[0] > 20.0)
-				{
-					vAngles[0] = floatmax(vAngles[0], 25.0)
-					angle_vector(vAngles, ANGLEVECTOR_FORWARD, vOrigin[0])
-				}
-
-				xs_vec_mul_scalar(vOrigin[0], -DROWN_FORCE / vOrigin[0][2], vOrigin[0])
-
-				set_entvar(iPlayer, var_velocity, vOrigin[0])
+				new Float:vVelocity[3]
+				get_drown_jump_velocity(iPlayer, vVelocity)
+				set_entvar(iPlayer, var_velocity, vVelocity)
 
 				PlayerF[iPlayer][TrailTime] = fGameTime + 0.5
 				PlayerF[iPlayer][StompAttackTime] = fGameTime + 5.0
@@ -507,6 +491,7 @@ public fw_PlayerKilled(iVictim)
 	PlayerF[iVictim][HighJumpTime] = 0.0
 	Player[iVictim][JumpState] = 0
 	Player[iVictim][FallDamageRestore] = 0
+	PlayerF[iVictim][DrownMarkerTime] = 0.0
 
 	if (PlayerF[iVictim][TrailTime])
 		remove_trail(iVictim)
@@ -725,6 +710,7 @@ public efk_change_knife_core_post(iPlayer, iKnifeId)
 
 	Player[iPlayer][JumpState] = 0
 	Player[iPlayer][FallDamageRestore] = 0
+	PlayerF[iPlayer][DrownMarkerTime] = 0.0
 }
 
 public efk_ability(iPlayer)
@@ -870,6 +856,165 @@ set_spikes_spine_cooldown_charge(iPlayer)
 	new Float:fCharge = kc_player_get_abil2_charge(iPlayer)
 	if (fCharge > SPINE_SPIKES_MAX_CHARGE)
 		kc_player_set_abil2_charge(iPlayer, SPINE_SPIKES_MAX_CHARGE)
+}
+
+bool:can_use_drown_jump(iPlayer)
+{
+	if (Player[iPlayer][JumpState] == 2 || is_player_slowed(iPlayer, SPEED))
+		return false
+
+	static Float:vOrigin[5][3]
+	get_entvar(iPlayer, var_origin, vOrigin[0])
+
+	vOrigin[1][0] = vOrigin[0][0] - 16.0
+	vOrigin[1][1] = vOrigin[0][1] - 16.0
+	vOrigin[1][2] = vOrigin[0][2]
+
+	vOrigin[2][0] = vOrigin[0][0] + 16.0
+	vOrigin[2][1] = vOrigin[0][1] + 16.0
+	vOrigin[2][2] = vOrigin[0][2]
+
+	vOrigin[3][0] = vOrigin[0][0] - 16.0
+	vOrigin[3][1] = vOrigin[0][1] + 16.0
+	vOrigin[3][2] = vOrigin[0][2]
+
+	vOrigin[4][0] = vOrigin[0][0] + 16.0
+	vOrigin[4][1] = vOrigin[0][1] - 16.0
+	vOrigin[4][2] = vOrigin[0][2]
+
+	static Float:fDistance
+	get_entvar(iPlayer, var_gravity, fDistance)
+	fDistance = GRAVITY / (floatmin(1.0, fDistance + 0.2)) * 180.0
+
+	return check_floor_disnace(iPlayer, vOrigin[0], fDistance) && check_floor_disnace(iPlayer, vOrigin[1], fDistance)
+		&& check_floor_disnace(iPlayer, vOrigin[2], fDistance) && check_floor_disnace(iPlayer, vOrigin[3], fDistance)
+		&& check_floor_disnace(iPlayer, vOrigin[4], fDistance)
+}
+
+get_drown_jump_velocity(iPlayer, Float:vVelocity[3])
+{
+	new Float:vAngles[3]
+	get_entvar(iPlayer, var_v_angle, vAngles)
+
+	vVelocity[0] = 0.0
+	vVelocity[1] = 0.0
+	vVelocity[2] = -1.0
+
+	if (vAngles[0] > 20.0)
+	{
+		vAngles[0] = floatmax(vAngles[0], 25.0)
+		angle_vector(vAngles, ANGLEVECTOR_FORWARD, vVelocity)
+	}
+
+	xs_vec_mul_scalar(vVelocity, -DROWN_FORCE / vVelocity[2], vVelocity)
+}
+
+draw_drown_jump_marker(iPlayer)
+{
+	new Float:vMarkerOrigin[3]
+	if (!predict_drown_jump_landing(iPlayer, vMarkerOrigin))
+		return
+
+	vMarkerOrigin[2] += DROWN_MARKER_Z_OFFSET
+	send_msg_TE_SPRITE(vMarkerOrigin, sprDrownMarker, 4, 200, MSG_ONE_UNRELIABLE, _, iPlayer)
+}
+
+bool:predict_drown_jump_landing(iPlayer, Float:vLandingOrigin[3])
+{
+	new Float:vOrigin[3], Float:vVelocity[3]
+	get_entvar(iPlayer, var_origin, vOrigin)
+	get_drown_jump_velocity(iPlayer, vVelocity)
+
+	new Float:fGravity = floatmax(0.0, g_fWorldGravity * Float:get_entvar(iPlayer, var_gravity))
+	new Float:fDownSpeed = -vVelocity[2]
+
+	// Find the floor under the predicted landing point and refine the flight time.
+	static Float:vProbe[3], Float:vFloor[3]
+	new Float:fTime = 0.5
+	for (new i; i < 4; i++)
+	{
+		vProbe[0] = vOrigin[0] + vVelocity[0] * fTime
+		vProbe[1] = vOrigin[1] + vVelocity[1] * fTime
+		vProbe[2] = vOrigin[2]
+
+		if (!trace_drown_floor(iPlayer, vProbe, vFloor))
+			return false
+
+		new Float:fDrop = vOrigin[2] - vFloor[2]
+		if (fDrop <= 0.0)
+			return false
+
+		new Float:fNewTime
+		if (fGravity < 0.001)
+			fNewTime = fDrop / fDownSpeed
+		else
+			fNewTime = (floatsqroot(fDownSpeed * fDownSpeed + 2.0 * fGravity * fDrop) - fDownSpeed) / fGravity
+
+		if (floatabs(fNewTime - fTime) < 0.01)
+		{
+			fTime = fNewTime
+			break
+		}
+		fTime = fNewTime
+	}
+
+	// Straight trajectory needs a single TraceHull, otherwise split the parabola
+	// so each chord deviates by at most DROWN_MARKER_ARC_ERROR.
+	new iSegments = 1
+	if (fGravity >= 0.001 && (floatabs(vVelocity[0]) >= 0.001 || floatabs(vVelocity[1]) >= 0.001))
+	{
+		new Float:fMaxStep = floatsqroot(8.0 * DROWN_MARKER_ARC_ERROR / fGravity)
+		iSegments = floatround(fTime / fMaxStep, floatround_ceil)
+		if (iSegments < 1)
+			iSegments = 1
+		else if (iSegments > DROWN_MARKER_MAX_TRACES)
+			return false
+	}
+
+	new iHull = (get_entvar(iPlayer, var_flags) & FL_DUCKING) ? HULL_HEAD : HULL_HUMAN
+	static Float:vStart[3], Float:vEnd[3], Float:vHit[3], Float:fFraction
+	xs_vec_copy(vOrigin, vStart)
+
+	for (new i = 1; i <= iSegments; i++)
+	{
+		new Float:fStepTime = fTime * float(i) / float(iSegments)
+
+		vEnd[0] = vOrigin[0] + vVelocity[0] * fStepTime
+		vEnd[1] = vOrigin[1] + vVelocity[1] * fStepTime
+		vEnd[2] = vOrigin[2] - fDownSpeed * fStepTime - 0.5 * fGravity * fStepTime * fStepTime
+
+		engfunc(EngFunc_TraceHull, vStart, vEnd, IGNORE_MONSTERS, iHull, iPlayer, 0)
+		get_tr2(0, TR_flFraction, fFraction)
+
+		if (fFraction < 1.0)
+		{
+			get_tr2(0, TR_vecEndPos, vHit)
+			return trace_drown_floor(iPlayer, vHit, vLandingOrigin)
+		}
+
+		xs_vec_copy(vEnd, vStart)
+	}
+
+	xs_vec_copy(vEnd, vLandingOrigin)
+	vLandingOrigin[2] = vFloor[2]
+	return true
+}
+
+bool:trace_drown_floor(iEnt, const Float:vOrigin[3], Float:vFloorOrigin[3])
+{
+	static Float:vEnd[3], Float:fFraction
+	vEnd[0] = vOrigin[0]
+	vEnd[1] = vOrigin[1]
+	vEnd[2] = -8192.0
+
+	engfunc(EngFunc_TraceLine, vOrigin, vEnd, IGNORE_MONSTERS, iEnt, 0)
+	get_tr2(0, TR_flFraction, fFraction)
+
+	if (fFraction >= 1.0)
+		return false
+
+	get_tr2(0, TR_vecEndPos, vFloorOrigin)
+	return true
 }
 
 bool:check_floor_disnace(iEnt, Float:vStart[3], Float:fDist)
