@@ -287,17 +287,22 @@ public fw_PlayerPreThink(iPlayer)
 		return HAM_IGNORED
 	}
 
-	if (PlayerF[iPlayer][DrownMarkerTime] <= fGameTime)
-	{
-		PlayerF[iPlayer][DrownMarkerTime] = fGameTime + DROWN_MARKER_UPDATE_INTERVAL
-
-		if (can_use_drown_jump(iPlayer))
-			draw_drown_jump_marker(iPlayer)
-	}
-
 	static nbut, obut
 	nbut = get_entvar(iPlayer, var_button)
 	obut = get_entvar(iPlayer, var_oldbuttons)
+
+	if (nbut & IN_DUCK)
+	{
+		if (PlayerF[iPlayer][DrownMarkerTime] <= fGameTime)
+		{
+			PlayerF[iPlayer][DrownMarkerTime] = fGameTime + DROWN_MARKER_UPDATE_INTERVAL
+
+			if (can_use_drown_jump(iPlayer))
+				draw_drown_jump_marker(iPlayer)
+		}
+	}
+	else
+		PlayerF[iPlayer][DrownMarkerTime] = 0.0
 
 	if (nbut & IN_JUMP)
 	{
