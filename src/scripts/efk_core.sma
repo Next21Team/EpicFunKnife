@@ -1484,7 +1484,8 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 			}
 			case VIS_GLOW:
 			{
-				for (i = 0; i < Player[iPlayer][PlrGlowCount]; i++)
+				new iGlowCount = Player[iPlayer][PlrGlowCount]
+				for (i = iGlowCount - 1; i >= 0; i--)
 				{
 					if (PlayerF[iPlayer][PlrGlowTime][i] <= fGameTime)
 					{
@@ -1500,10 +1501,13 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					}
 				}
 
-				if (Player[iPlayer][PlrGlowCount])
-					player_calculate_render_colors(iPlayer)
-				else
-					player_reset_render(iPlayer)
+				if (Player[iPlayer][PlrGlowCount] != iGlowCount)
+				{
+					if (Player[iPlayer][PlrGlowCount])
+						player_calculate_render_colors(iPlayer)
+					else
+						player_reset_render(iPlayer)
+				}
 			}
 			case VIS_SHADOW:
 			{
