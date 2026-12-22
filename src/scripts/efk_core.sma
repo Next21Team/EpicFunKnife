@@ -2055,8 +2055,9 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 		{
 			if (PlayerF[iSubject][PlrAbility1Charge] < 100.0)
 			{
-				iLen += formatex(szChargingText[iLen], charsmax(szChargingText), "^n%L", iPlayer, "ABILITY_CHARGING",
-					floatround((100.0 - PlayerF[iSubject][PlrAbility1Charge]) / KnifeF[iSubjectKnifeId][KNF_ABILITY1_CHARGE], floatround_ceil))
+				if (KnifeF[iSubjectKnifeId][KNF_ABILITY1_CHARGE] > 0.0)
+					iLen += formatex(szChargingText[iLen], charsmax(szChargingText), "^n%L", iPlayer, "ABILITY_CHARGING",
+						floatround((100.0 - PlayerF[iSubject][PlrAbility1Charge]) / KnifeF[iSubjectKnifeId][KNF_ABILITY1_CHARGE], floatround_ceil))
 				fOldCharge[iSubject] = PlayerF[iSubject][PlrAbility1Charge]
 			}
 			else if (fOldCharge[iSubject] < 100.0)
