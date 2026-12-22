@@ -463,10 +463,8 @@ public fw_Player_PostDamage(iPlayer, iInflictor, iAttacker, Float:fDamage, iFlag
 
 public efk_calculate_render_colors(iPlayer)
 {
-	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
-		return
-
-	nuclear_update_glow(iPlayer)
+	if (Player[iPlayer][PlrKnife] == g_iKnifeId)
+		nuclear_update_glow(iPlayer)
 }
 
 nuclear_update_glow(iPlayer)

@@ -1501,12 +1501,12 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					}
 				}
 
-				if (Player[iPlayer][PlrGlowCount] != iGlowCount)
+				if (iGlowCount != Player[iPlayer][PlrGlowCount])
 				{
-					if (Player[iPlayer][PlrGlowCount])
-						player_calculate_render_colors(iPlayer)
-					else
+					if (!Player[iPlayer][PlrGlowCount])
 						player_reset_render(iPlayer)
+					else
+						player_calculate_render_colors(iPlayer)
 				}
 			}
 			case VIS_SHADOW:
