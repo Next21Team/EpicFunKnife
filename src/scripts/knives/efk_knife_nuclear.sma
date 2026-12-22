@@ -178,8 +178,6 @@ new
 	g_pBallSmokeSpr,
 	g_pKnifePMdl, g_pKnifeVStr, g_pKnifePStr, g_pRockGibsMdl, g_pLightningSpr,
 	Float:g_fHammerZombieHitUntil[2048 + 1],
-	g_iHammerPassZombies[16],
-	g_iHammerPassCount,
 	bool:g_bHammerThrowHit[MAX_PLAYERS + 1][MAX_PLAYERS + 1],
 	bool:g_bHammerReturnHit[MAX_PLAYERS + 1][MAX_PLAYERS + 1],
 	bool:g_bHammerBlocked[MAX_PLAYERS + 1][MAX_PLAYERS + 1],
@@ -234,7 +232,7 @@ public plugin_init()
 	kc_knife_set_charge_boost_coeff(g_iKnifeId, 0.25)
 	kc_knife_set_flags(g_iKnifeId, KNFF_ABIL1_TOGGLEABLE | KNFF_BAN_BUNNYHOP)
 
-	register_forward(FM_StartFrame, "fw_StartFrame")
+	register_forward(FM_ShouldCollide, "fw_ShouldCollide")
 	RegisterHookChain(RG_CBasePlayer_Spawn, "RG_CBasePlayer_Spawn_Post", true)
 	RegisterHookChain(RG_CBasePlayer_Killed, "RG_CBasePlayer_Killed_Pre")
 	RegisterHookChain(RG_CBasePlayer_TraceAttack, "RG_CBasePlayer_TraceAttack_Pre")
@@ -465,9 +463,12 @@ public fw_Player_PostDamage(iPlayer, iInflictor, iAttacker, Float:fDamage, iFlag
 
 public efk_calculate_render_colors(iPlayer)
 {
-	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
-		return
+	if (Player[iPlayer][PlrKnife] == g_iKnifeId)
+		nuclear_update_glow(iPlayer)
+}
 
+nuclear_update_glow(iPlayer)
+{
 	new Float:fGameTime = get_gametime()
 
 	if (Player[iPlayer][PairEndTime] > fGameTime)
@@ -1047,26 +1048,35 @@ hammer_hit_zombie(iHammerEnt, iOwner, iZombie)
 	hammer_emit_hit_sound(iHammerEnt)
 }
 
-hammer_pass_zombies(iHammerEnt, bool:bBypassSolid)
+public fw_ShouldCollide(iTouched, iOther)
+{
+	if (iTouched <= MaxClients || iOther <= MaxClients)
+		return FMRES_IGNORED
+
+	new iImpulseA = get_entvar(iTouched, var_impulse), iImpulseB = get_entvar(iOther, var_impulse)
+	if ((iImpulseA == IMPULSE_HAMMER && iImpulseB == IMPULSE_ZOMBIE)
+		|| (iImpulseA == IMPULSE_ZOMBIE && iImpulseB == IMPULSE_HAMMER))
+	{
+		forward_return(FMV_CELL, 0)
+		return FMRES_SUPERCEDE
+	}
+
+	return FMRES_IGNORED
+}
+
+hammer_check_zombies_hitbox(iHammerEnt, iOwner)
 {
 	new Float:vOrigin[3]
 	get_entvar(iHammerEnt, var_origin, vOrigin)
 
-	new iOwner = get_entvar(iHammerEnt, var_owner)
 	new iZombie = -1
 	while ((iZombie = engfunc(EngFunc_FindEntityInSphere, iZombie, vOrigin, HAMMER_ZOMBIE_PASS_RADIUS)) > 0)
 	{
 		if (get_entvar(iZombie, var_impulse) != IMPULSE_ZOMBIE || (get_entvar(iZombie, var_flags) & FL_KILLME))
 			continue
 
-		if (bBypassSolid)
-		{
-			if (get_entvar(iZombie, var_solid) == SOLID_NOT || g_iHammerPassCount >= sizeof g_iHammerPassZombies)
-				continue
-
-			g_iHammerPassZombies[g_iHammerPassCount++] = iZombie
-			set_entvar(iZombie, var_solid, SOLID_NOT)
-		}
+		if (get_entvar(iZombie, var_solid) == SOLID_NOT)
+			continue
 
 		new Float:vZombieOrigin[3], Float:vMins[3], Float:vMaxs[3]
 		get_entvar(iZombie, var_origin, vZombieOrigin)
@@ -1086,18 +1096,6 @@ hammer_pass_zombies(iHammerEnt, bool:bBypassSolid)
 		if (bOverlap)
 			hammer_hit_zombie(iHammerEnt, iOwner, iZombie)
 	}
-}
-
-public fw_StartFrame()
-{
-	for (new i; i < g_iHammerPassCount; i++)
-	{
-		new iZombie = g_iHammerPassZombies[i]
-		if (is_entity(iZombie) && !(get_entvar(iZombie, var_flags) & FL_KILLME) && get_entvar(iZombie, var_health) > 0.0)
-			set_entvar(iZombie, var_solid, SOLID_BBOX)
-	}
-
-	g_iHammerPassCount = 0
 }
 
 hammer_check_view_hide(iOwner)
@@ -1127,10 +1125,8 @@ public hammer_think(iHammerEnt)
 	}
 
 	if (get_entvar(iHammerEnt, var_movetype) != MOVETYPE_NONE)
-		hammer_pass_zombies(iHammerEnt, get_entvar(iHammerEnt, var_movetype) == MOVETYPE_BOUNCEMISSILE)
-
-	if (get_entvar(iHammerEnt, var_movetype) != MOVETYPE_NONE)
 	{
+		hammer_check_zombies_hitbox(iHammerEnt, iOwner)
 		hammer_check_players_hitbox(iHammerEnt, iOwner)
 		hammer_handle_tornado(iHammerEnt, iOwner)
 	}
@@ -1718,6 +1714,9 @@ public RG_CBasePlayer_PreThink_Post(iPlayer)
 
 	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
 		return
+
+	if (Player[iPlayer][PairEndTime] > get_gametime() && kc_player_get_visibility(iPlayer) == VIS_GLOW)
+		nuclear_update_glow(iPlayer)
 
 	new iHammerEnt = Player[iPlayer][PlrHammerEnt]
 
