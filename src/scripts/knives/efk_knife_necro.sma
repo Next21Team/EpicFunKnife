@@ -71,8 +71,8 @@ new const PLUGIN[] = "EFK: Necro Knife"
 #define var_spit_source		var_iuser1
 #define var_spit_reflected	var_iuser3
 
-new const MODEL_V_KNIFE[] = "models/next21_efk/v_necro_knife_b03_split.mdl"
-new const MODEL_P_KNIFE[] = "models/next21_efk/p_necro_knife_b02_split.mdl"
+new const MODEL_V_KNIFE[] = "models/next21_efk/v_necro_knife_b03.mdl"
+new const MODEL_P_KNIFE[] = "models/next21_efk/p_necro_knife_b02.mdl"
 
 new const SOUND_KNIFE_HIT1[] = "next21_efk/necro_knife_hit1.wav"
 new const SOUND_KNIFE_HIT2[] = "next21_efk/necro_knife_hit2.wav"
