@@ -479,7 +479,7 @@ g_item_data[MAX_ITEMS][ItemProperties],
 g_menu_item_data[MAX_MENUITEMS][MenuItemProperties],
 g_view_action_data[MAX_VIEW_ACTIONS][ViewActionProperties],
 
-forward_abil_pre, forward_abil_post, forward_core_change_knife_pre, forward_core_change_knife_post,
+forward_projectile_block_pre, forward_abil_pre, forward_abil_post, forward_core_change_knife_pre, forward_core_change_knife_post,
 forward_crosshair_draw_pre,
 forward_abil2_pre, forward_abil2_post, forward_abil3_pre, forward_abil3_post, forward_abil4_pre, forward_abil4_post,
 forward_charge_draw_pre, forward_player_knife_killed, forward_player_death, forward_player_change_team, forward_status_draw,
@@ -657,6 +657,7 @@ public plugin_natives()
 	register_native("kc_player_get_bair", "_21kc_player_get_bair")
 	register_native("kc_player_set_bair", "_21kc_player_set_bair")
 
+	register_native("kc_player_blocks_projectile", "_21kc_player_blocks_projectile")
 	register_native("kc_player_burn", "_21kc_player_burn")
 	register_native("kc_player_in_burn", "_21kc_player_in_burn")
 	register_native("kc_player_unburn", "_21kc_player_unburn")
@@ -819,6 +820,7 @@ public plugin_init()
 
 	g_tInventoryCache = TrieCreate()
 
+	forward_projectile_block_pre = CreateMultiForward("efk_projectile_block_pre", ET_STOP, FP_CELL, FP_CELL)
 	forward_abil_pre = CreateMultiForward("efk_ability_pre", ET_STOP, FP_CELL, FP_CELL)
 	forward_abil_post = CreateMultiForward("efk_ability_post", ET_IGNORE, FP_CELL, FP_CELL)
 	forward_core_change_knife_pre = CreateMultiForward("efk_change_knife_core_pre", ET_STOP, FP_CELL, FP_CELL)
@@ -8332,6 +8334,17 @@ public _21kc_player_set_bair(plugin, num_params)
 		new iUser3 = get_entvar(iPlayer, var_iuser3)
 		set_entvar(iPlayer, var_iuser3, iUser3 | PLAYER_PREVENT_CLIMB)
 	}
+}
+
+public bool:_21kc_player_blocks_projectile(plugin, num_params)
+{
+	new iPlayer = get_param(1), iProjectile = get_param(2)
+	if (!is_entity_player(iPlayer) || !CheckPlayerGameFlag(iPlayer, PLGF_IS_ALIVE) || is_nullent(iProjectile))
+		return false
+
+	new iResult
+	ExecuteForward(forward_projectile_block_pre, iResult, iPlayer, iProjectile)
+	return iResult == PLUGIN_HANDLED
 }
 
 public bool:_21kc_player_burn(plugin, num_params)
