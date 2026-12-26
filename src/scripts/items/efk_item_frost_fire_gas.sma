@@ -698,9 +698,40 @@ public FM_PlaybackEvent_Pre(iFlags, iEntity, iEventindex, Float:fDelay, Float:vO
 	return FMRES_IGNORED
 }
 
+new Float:g_fMinionGasNextHit[MAX_EDICTS + 1]
+
 public gas_think(iEnt)
 {
-	rg_remove_entity(iEnt)
+	new Float:fGameTime = get_gametime()
+	if (fGameTime >= Float:get_entvar(iEnt, var_fuser1))
+	{
+		rg_remove_entity(iEnt)
+		return
+	}
+
+	new iOwner = get_entvar(iEnt, var_owner)
+	if (is_user_connected(iOwner))
+	{
+		new Float:vOrigin[3], Float:vTarget[3]
+		get_entvar(iEnt, var_origin, vOrigin)
+		new iTeam = get_entvar(iEnt, var_team), iMinion
+		while ((iMinion = rg_find_ent_by_class(iMinion, CLASSNAME_MINION)))
+		{
+			if (iMinion > MAX_EDICTS || g_fMinionGasNextHit[iMinion] > fGameTime
+				|| (get_entvar(iMinion, var_flags) & FL_KILLME) || get_entvar(iMinion, var_skin) + 1 == iTeam
+				|| get_entvar(iMinion, var_solid) == SOLID_NOT)
+				continue
+
+			get_entvar(iMinion, var_origin, vTarget)
+			if (get_distance_f(vOrigin, vTarget) > GAS_RADIUS)
+				continue
+
+			g_fMinionGasNextHit[iMinion] = fGameTime + 1.0
+			ExecuteHamB(Ham_TakeDamage, iMinion, iEnt, iOwner, GAS_DAMAGE, DMG_GENERIC)
+		}
+	}
+
+	set_entvar(iEnt, var_nextthink, floatmin(fGameTime + 0.15, Float:get_entvar(iEnt, var_fuser1)))
 }
 
 public gas_touch(iGasEnt, iOtherEnt)
@@ -923,6 +954,18 @@ frost_explode(iEnt)
 		else
 			kc_player_chill(iTarget, CHILL_TIME, iOwner)
 	}
+
+	iTarget = NULLENT
+	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vOrigin, FROST_RADIUS)))
+	{
+		if (iTarget <= MaxClients || !(get_entvar(iTarget, var_flags) & FL_MONSTER)
+			|| (get_entvar(iTarget, var_skin) + 1 == Player[iOwner][PlrTeam] && get_entvar(iTarget, var_npcowner) != iOwner))
+			continue
+
+		get_entvar(iTarget, var_origin, vOrigin2)
+		ExecuteHamB(Ham_TakeDamage, iTarget, iEnt, iOwner, 0.0,
+			random_num(1, 100) <= floatround(radius_calucation(vOrigin2, vOrigin)) ? DMG_FREEZE : DMG_SLOWFREEZE)
+	}
 }
 
 fire_explode(iEnt)
@@ -959,6 +1002,8 @@ fire_explode(iEnt)
 			kc_player_burn(iTarget, iOwner, BURN_CYCLES)
 		else if (get_entvar(iTarget, var_impulse) == IMPULSE_TORNADO && Player[iOwner][PlrTeam] == get_entvar(iTarget, var_team))
 			tornado_burn(iTarget)
+		else if ((get_entvar(iTarget, var_flags) & FL_MONSTER) && (get_entvar(iTarget, var_skin) + 1 != Player[iOwner][PlrTeam] || get_entvar(iTarget, var_npcowner) == iOwner))
+			ExecuteHamB(Ham_TakeDamage, iTarget, iEnt, iOwner, 0.0, DMG_BURN)
 	}
 }
 
@@ -984,7 +1029,9 @@ gas_explode(iNadeEnt)
 	set_entvar(iGasEnt, var_origin, vOrigin)
 	set_entvar(iGasEnt, var_owner, get_entvar(iNadeEnt, var_owner))
 	set_entvar(iGasEnt, var_team, iTeam)
-	set_entvar(iGasEnt, var_nextthink, get_gametime() + SMOKE_LIVE_TIME)
+	new Float:fGameTime = get_gametime()
+	set_entvar(iGasEnt, var_fuser1, fGameTime + SMOKE_LIVE_TIME)
+	set_entvar(iGasEnt, var_nextthink, fGameTime + 0.15)
 
 	SetThink(iGasEnt, "gas_think")
 	SetTouch(iGasEnt, "gas_touch")

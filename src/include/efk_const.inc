@@ -169,13 +169,13 @@ enum _:BlockAirFlags(<<=1)
 #define EFK_GAME_TAG				"Epic Fun Knife" // Тэг игры меню и чата
 #define RESET_ABIL_AFTER_SPAWN		5.0 			// сколько секунд заряжать оружие после спавна
 #define ADMIN_FLAG					ADMIN_IMMUNITY
-#define CLASSNAME_ZOMBIE			"next21_npc"
+#define CLASSNAME_MINION			"next21_npc"
 #define CLASSNAME_ACIDTRAP			"next21_acidtrap"
 #define CLASSNAME_CORPSE    		"next21_corpse"
 #define CLASSNAME_FAKEPLAYER		"next21_fakeplayer"
 #define CLASSNAME_ICICLE			"next21_icicle"
 #define CLASSNAME_KUNAI				"next21_kunai"
-#define CLASSNAME_ZOMBIE_SPIT		"next21_zombie_spit"
+#define CLASSNAME_MINION_SPIT		"next21_minion_spit"
 #define CLASSNAME_ACIDB				"next21_toxical_ball"
 #define CLASSNAME_ACIDP				"next21_toxical_poison"
 #define CLASSNAME_ACIDG				"next21_toxical_gas"
@@ -193,13 +193,13 @@ enum _:BlockAirFlags(<<=1)
 #define IMPULSE_FIELD				30000002
 #define IMPULSE_FIELD_WALL			30000003
 #define IMPULSE_ICICLE				30000004
-#define IMPULSE_ZOMBIE_SPIT			30000005
+#define IMPULSE_MINION_SPIT			30000005
 #define IMPULSE_ACIDB				30000006
 #define IMPULSE_RAZOR_SPHERE		30000007
 #define IMPULSE_LASER				30000008
 #define IMPULSE_BUG					30000009
 #define IMPULSE_FAKEPLAYER			30000010
-#define IMPULSE_ZOMBIE				30000011
+#define IMPULSE_MINION				30000011
 #define IMPULSE_SPIKES				30000012
 #define IMPULSE_ACIDG				30000013
 #define IMPULSE_ACIDP				30000014
@@ -227,6 +227,7 @@ enum _:BlockAirFlags(<<=1)
 #define IMPULSE_THUNDER_STRIKE_BEAM	30000036
 #define IMPULSE_KUNAI				30000037
 #define IMPULSE_BLIND_EFFECT		30000038
+#define IMPULSE_NPC_CAPTURE			30000044
 #define IMPULSE_HAMMER				30000039
 
 #define MAX_PLAYER_MONEY			55000
@@ -254,6 +255,15 @@ enum _:BlockAirFlags(<<=1)
 
 #define FREEZE_TIME					3.5
 #define CHILL_TIME					3.0
+
+#define DMG_NPC_SLOW				DMG_SLOWBURN
+#define DMG_NPC_BLIND				DMG_RADIATION
+#define DMG_NPC_HOLD				DMG_PARALYZE
+#define DMG_NPC_ACID				DMG_NERVEGAS
+#define DMG_NPC_NOGLOW				DMG_SHOCK
+#define DMG_NPC_PUSH			(DMG_NPC_HOLD | DMG_NPC_NOGLOW | DMG_CLUB)
+#define DMG_NPC_DISENERGY		(DMG_NPC_HOLD | DMG_SONIC)
+#define DMG_NPC_HEAL				DMG_DROWNRECOVER
 
 #define FALL_DAMAGE					0.9
 #define FALL_EASING					0.4
@@ -287,6 +297,33 @@ enum _:BlockAirFlags(<<=1)
 
 #define var_iceclone_shell		var_iuser4
 
+#define var_npcthunder			var_vuser2
+enum _:NpcThunderState
+{
+	Float:NpcPowerDamage,
+	Float:NpcDecayAt,
+	Float:NpcRushUntil
+}
+
+#define var_npcwind				var_vuser3
+enum _:NpcWindState
+{
+	Float:NpcWindUntil,
+	Float:NpcWindGravity,
+	Float:NpcWindSlow
+}
+
+#define var_npcrazor			var_vuser4
+enum _:NpcRazorState
+{
+	Float:NpcPowerSpeed,
+	Float:NpcRecoverAt,
+	Float:NpcPunchSlowUntil
+}
+
+#define var_npchackuntil		var_dmgtime
+#define var_captureblockcharge	var_iuser1
+#define var_npccapture			var_euser4
 #define var_npctarget			var_iuser1
 #define var_npctype				var_iuser2
 #define var_npcspit				var_iuser3

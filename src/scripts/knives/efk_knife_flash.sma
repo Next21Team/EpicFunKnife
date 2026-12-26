@@ -52,6 +52,7 @@ new const SOUND_BUG_THROW[] = "next21_efk/bug_throw.wav"
 
 #define BLIND_TIME		4.0
 #define BLIND_DAMAGE		90.0
+#define MAX_ENTITIES_NUM	2048
 #define SILENCE_TIME		6.0
 
 #define var_bug_realowner			var_iuser2
@@ -95,6 +96,7 @@ enum _:Player_Properties
 {
 	PlrKnife,
 	PlrLastBlinded,
+	PlrLastBlindedMinion,
 	PlrBugCuts,
 	bool:PlrFlashedSomeone
 }
@@ -102,7 +104,7 @@ enum _:Player_Properties
 #define Player[%1][%2]	g_player_data[%1 - 1][%2]
 
 new
-g_iKnifeId, g_player_data[MAX_PLAYERS][Player_Properties], Float:g_fBlindedTime[MAX_PLAYERS + 1],
+g_iKnifeId, g_player_data[MAX_PLAYERS][Player_Properties], Float:g_fBlindedTime[MAX_PLAYERS + 1], Float:g_fMinionCritUntil[MAX_ENTITIES_NUM + 1], Float:g_fMinionCritSpawnedAt[MAX_ENTITIES_NUM + 1], g_iMinionCritUserId[MAX_ENTITIES_NUM + 1],
 sprSmokebeam, sprBloodSpray, sprBlood,
 g_pKnifeVStr, g_pKnifePMdl
 
@@ -162,6 +164,7 @@ public plugin_init()
 	RegisterHam(Ham_TakeDamage, "player", "fw_PlayerDamage")
 	RegisterHam(Ham_Killed, "player", "fw_PlayerKilled", 1)
 	RegisterHam(Ham_TakeDamage, SZ_INFO_TARGET, "fw_InfoTargetDamage")
+	RegisterHam(Ham_TakeDamage, "env_explosion", "fw_MinionDamage")
 	RegisterHam(Ham_Weapon_SecondaryAttack, "weapon_knife", "fw_SecondaryAttack", 1)
 
 	// register_forward(FM_ShouldCollide, "fw_ShouldCollide")
@@ -170,6 +173,7 @@ public plugin_init()
 public client_disconnected(iPlayer)
 {
 	Player[iPlayer][PlrLastBlinded] = 0
+	Player[iPlayer][PlrLastBlindedMinion] = 0
 
 	new iEnt = NULLENT
 	while ((iEnt = rg_find_ent_by_class(iEnt, CLASSNAME_BUG))) {
@@ -205,6 +209,26 @@ public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 		client_print_color(iAttacker, print_team_default, "^4[%s] ^1%L", PLUGIN, iAttacker, "CRIT_ATTACKER")
 		client_print_color(iVictim, print_team_default, "^4[%s] ^1%L", PLUGIN, iVictim, "CRIT_VICTIM")
 	}
+}
+
+public fw_MinionDamage(iMinion, iInflictor, iAttacker, Float:fDamage, iFlags)
+{
+	if (GetHamReturnStatus() == HAM_SUPERCEDE || is_nullent(iMinion) || get_entvar(iMinion, var_impulse) != IMPULSE_MINION)
+		return HAM_IGNORED
+
+	if (!is_entity_player(iAttacker) || iInflictor != iAttacker || !(iFlags & DMG_BULLET)
+		|| !flash_minion_mark_active(iAttacker, iMinion))
+		return HAM_IGNORED
+
+	new iWeapon = get_member(iAttacker, m_pActiveItem)
+	if (is_nullent(iWeapon) || get_member(iWeapon, m_iId) != WEAPON_KNIFE)
+		return HAM_IGNORED
+
+	if (fDamage < BLIND_DAMAGE)
+		SetHamParamFloat(4, BLIND_DAMAGE)
+
+	client_print_color(iAttacker, print_team_default, "^4[%s] ^1%L", PLUGIN, iAttacker, "CRIT_ATTACKER")
+	return HAM_OVERRIDE
 }
 
 public fw_PlayerKilled(iVictim, attacker)
@@ -253,6 +277,26 @@ public efk_status_draw(iPlayer, iSubject)
 	if (!Player[iSubject][PlrFlashedSomeone])
 		return PLUGIN_CONTINUE
 
+	new iMinion = Player[iSubject][PlrLastBlindedMinion]
+	if (flash_minion_mark_active(iSubject, iMinion))
+	{
+		new iOwner = get_entvar(iMinion, var_npcowner)
+		if (is_entity_player(iOwner) && is_user_connected(iOwner))
+		{
+			new szUnit[32]
+			switch (get_entvar(iMinion, var_npctype))
+			{
+				case 1: formatex(szUnit, charsmax(szUnit), "%L", iPlayer, "FLASH_BLIND_ULTRALISK")
+				case 2: formatex(szUnit, charsmax(szUnit), "%L", iPlayer, "FLASH_BLIND_HYDRALISK")
+				default: formatex(szUnit, charsmax(szUnit), "%L", iPlayer, "FLASH_BLIND_ZERGLING")
+			}
+			set_hudmessage(255, 255, 255, -1.0, -0.30, 0, 0.0, 0.1, 0.1, 0.0, HUDCHANNEL_STATUS)
+			show_hudmessage(iPlayer, "%L", iPlayer, "CRIT_BLIND_MINION", szUnit, iOwner, g_fMinionCritUntil[iMinion] - get_gametime())
+			return PLUGIN_CONTINUE
+		}
+	}
+	Player[iSubject][PlrLastBlindedMinion] = 0
+
 	for (new i = 1; i <= MaxClients; i++)
 	{
 		if (Player[i][PlrLastBlinded] == iSubject)
@@ -286,6 +330,13 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 	new Float:fDist, iGhost = check_ghost(iPlayer, vStartOrigin, vEndOrigin, fDist)
 	if (iGhost)
 	{
+		kc_player_set_crosshair(iPlayer, (ABIL1_MINDIST > fDist || fDist > ABIL1_MAXDIST) ? CROSSHAIR_FAR : CROSSHAIR_OK)
+		return PLUGIN_HANDLED
+	}
+
+	if (minion_can_be_flashed(iPlayer, iTarget))
+	{
+		fDist = get_distance_f(vStartOrigin, vEndOrigin)
 		kc_player_set_crosshair(iPlayer, (ABIL1_MINDIST > fDist || fDist > ABIL1_MAXDIST) ? CROSSHAIR_FAR : CROSSHAIR_OK)
 		return PLUGIN_HANDLED
 	}
@@ -331,8 +382,43 @@ public fw_SecondaryAttack(iWeapon)
 		if (is_user_alive(iVictim) && !efk_ability(iPlayer, iVictim))
 			kc_player_set_abil1_charge(iPlayer, -1.0)
 	}
+	else if (!iGhost)
+	{
+		new iMinion = get_tr2(0, TR_pHit)
+		fDist = get_distance_f(vStartOrigin, vEndOrigin)
+
+		if (minion_can_be_flashed(iPlayer, iMinion) && ABIL1_MINDIST <= fDist && fDist <= ABIL1_MAXDIST)
+		{
+			ExecuteHamB(Ham_TakeDamage, iMinion, iPlayer, iPlayer, 0.0, DMG_NPC_BLIND)
+			g_fMinionCritUntil[iMinion] = get_gametime() + BLIND_TIME
+			g_fMinionCritSpawnedAt[iMinion] = get_entvar(iMinion, var_npcspawntime)
+			g_iMinionCritUserId[iMinion] = get_user_userid(iPlayer)
+			Player[iPlayer][PlrLastBlindedMinion] = iMinion
+
+			client_cmd(iPlayer, "spk %s", SOUND_FLASH)
+			Player[iPlayer][PlrFlashedSomeone] = true
+			kc_player_set_abil1_charge(iPlayer, -1.0)
+		}
+	}
 
 	return HAM_IGNORED
+}
+
+bool:minion_can_be_flashed(iPlayer, iMinion)
+{
+	if (iMinion <= MaxClients || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME))
+		return false
+
+	if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || get_entvar(iMinion, var_solid) == SOLID_NOT || get_entvar(iMinion, var_npccapture) > 0)
+		return false
+
+	return get_entvar(iMinion, var_skin) + 1 != get_member(iPlayer, m_iTeam)
+}
+
+bool:flash_minion_mark_active(iPlayer, iMinion)
+{
+	return bool:(minion_can_be_flashed(iPlayer, iMinion) && g_iMinionCritUserId[iMinion] == get_user_userid(iPlayer)
+		&& g_fMinionCritUntil[iMinion] > get_gametime() && g_fMinionCritSpawnedAt[iMinion] == Float:get_entvar(iMinion, var_npcspawntime))
 }
 
 public efk_ability(iPlayer, iTarget)
@@ -357,6 +443,7 @@ bool:player_flash(iPlayer, iTarget)
 
 	kc_player_set_override_attacker(iTarget, iPlayer, BLIND_TIME)
 	Player[iTarget][PlrLastBlinded] = iPlayer
+	Player[iPlayer][PlrLastBlindedMinion] = 0
 	g_fBlindedTime[iTarget] = get_gametime() + BLIND_TIME
 	Player[iPlayer][PlrFlashedSomeone] = true
 
@@ -571,7 +658,7 @@ public bug_think(iEnt)
 
 			iEnemy = get_entvar(iEnt, var_enemy)
 
-			if (!iEnemy || !is_user_alive(iEnemy))
+			if (!is_user_alive(iEnemy) && !minion_can_be_flashed(get_entvar(iEnt, var_bug_realowner), iEnemy))
 				iEnemy = best_visible_enemy(iEnt, vOrigin)
 
 			if (iEnemy)
@@ -579,7 +666,13 @@ public bug_think(iEnt)
 				static Float:vTarget[3]
 
 				static Float:vEyePosition[3]
-				get_eye_position(iEnemy, vEyePosition)
+				if (is_entity_player(iEnemy))
+					get_eye_position(iEnemy, vEyePosition)
+				else
+				{
+					get_entvar(iEnemy, var_origin, vEyePosition)
+					vEyePosition[2] += get_entvar(iEnemy, var_npctype) ? 32.0 : 10.0
+				}
 
 				xs_vec_sub(vEyePosition, vOrigin, vDir)
 				xs_vec_normalize(vDir, vTarget)
@@ -679,36 +772,33 @@ public bug_touch(iEnt, iOther)
 
 		fNextAttack = Float:get_entvar(iEnt, var_bug_nextattack)
 
-		if (fNextAttack < fGameTime && is_user_alive(iOther))
+		new iOwner = get_entvar(iEnt, var_bug_realowner)
+		new bool:bPlayer = bool:is_user_alive(iOther)
+		if (fNextAttack < fGameTime && is_user_alive(iOwner)
+			&& (bPlayer ? get_user_team(iOwner) != get_user_team(iOther) : minion_can_be_flashed(iOwner, iOther)))
 		{
-			new iOwner = get_entvar(iEnt, var_bug_realowner)
-			if (get_user_team(iOwner) != get_user_team(iOther))
+			if (bPlayer)
 			{
-				if (kc_player_check_game_flag(iOther, PLGF_IN_UNABILITY)
-					&& kc_player_get_visibility(iOther) != VIS_CLONE)
+				if (kc_player_check_game_flag(iOther, PLGF_IN_UNABILITY) && kc_player_get_visibility(iOther) != VIS_CLONE)
 				{
 					kill_bug(iEnt)
 					return
 				}
-
 				kc_player_set_death_reason(iOther, "DEATH_REASON_BUG")
 				set_member(iOther, m_LastHitGroup, HIT_GENERIC)
-				ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, BUG_DAMAGE, DMG_SLASH)
-
-				if (is_user_alive(iOther) && kc_player_get_vision(iOther) != VISION_BLIND &&
-					!kc_player_in_freeze(iOther) && !kc_player_in_chill(iOther))
-				{
-					send_msg_ScreenFade((1<<12), 200, (1<<12), {255, 255, 255}, 255, MSG_ONE, _, iOther)
-				}
-
-				if (--Player[iOwner][PlrBugCuts] == 0)
-				{
-					kill_bug(iEnt)
-					return
-				}
-
-				set_entvar(iEnt, var_bug_nextattack, fGameTime + 0.5)
 			}
+
+			ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, BUG_DAMAGE, DMG_SLASH)
+			if (bPlayer && is_user_alive(iOther) && kc_player_get_vision(iOther) != VISION_BLIND
+				&& !kc_player_in_freeze(iOther) && !kc_player_in_chill(iOther))
+				send_msg_ScreenFade((1<<12), 200, (1<<12), {255, 255, 255}, 255, MSG_ONE, _, iOther)
+
+			if (--Player[iOwner][PlrBugCuts] == 0)
+			{
+				kill_bug(iEnt)
+				return
+			}
+			set_entvar(iEnt, var_bug_nextattack, fGameTime + 0.5)
 		}
 
 		set_entvar(iEnt, var_bug_nexthit, fGameTime + 0.1)
@@ -778,6 +868,22 @@ best_visible_enemy(iEnt, const Float:vOrigin[])
 		if (vMins[0] > vAbsMaxs[0] || vMins[1] > vAbsMaxs[1] || vMins[2] > vAbsMaxs[2] ||
 			vMaxs[0] < vAbsMins[0 ] || vMaxs[1] < vAbsMins[1] || vMaxs[2] < vAbsMins[2])
 				continue
+
+		set_entvar(iEnt, var_enemy, iTarget)
+		return iTarget
+	}
+
+	iTarget = NULLENT
+	while ((iTarget = rg_find_ent_by_class(iTarget, CLASSNAME_MINION)))
+	{
+		if (!minion_can_be_flashed(iOwner, iTarget))
+			continue
+
+		get_entvar(iTarget, var_absmin, vAbsMins)
+		get_entvar(iTarget, var_absmax, vAbsMaxs)
+		if (vMins[0] > vAbsMaxs[0] || vMins[1] > vAbsMaxs[1] || vMins[2] > vAbsMaxs[2] ||
+			vMaxs[0] < vAbsMins[0] || vMaxs[1] < vAbsMins[1] || vMaxs[2] < vAbsMins[2])
+			continue
 
 		set_entvar(iEnt, var_enemy, iTarget)
 		return iTarget

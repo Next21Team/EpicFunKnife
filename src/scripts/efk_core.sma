@@ -354,6 +354,7 @@ enum _:PlayerPropertiesF
 	Float:PlrInvisionStartTime,
 	Float:PlrCloneTimeValue,
 	Float:PlrCloneRegenTime,
+	Float:PlrShadowSpawn,
 	Float:PlrScreenFadeTime,
 	Float:PlrNightvisionTime,
 	Float:PlrPreGameTime,
@@ -635,6 +636,7 @@ public plugin_natives()
 
 	register_native("kc_darkness", "_21kc_darkness")
 	register_native("kc_player_in_darkness", "_21kc_player_in_darkness")
+	register_native("kc_player_has_hpscan", "_21kc_player_has_hpscan")
 
 	register_native("kc_silence", "_21kc_silence")
 	register_native("kc_player_in_silence", "_21kc_player_in_silence")
@@ -1510,7 +1512,11 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 			}
 			case VIS_SHADOW:
 			{
-				if (!is_nullent(Player[iPlayer][PlrClone]))
+				new iHost = Player[iPlayer][PlrClone]
+				if (!is_nullent(iHost) && (is_entity_player(iHost)
+					|| (get_entvar(iHost, var_impulse) == IMPULSE_MINION && !(get_entvar(iHost, var_flags) & FL_KILLME)
+						&& get_entvar(iHost, var_skin) + 1 == iTeam && get_entvar(iHost, var_solid) != SOLID_NOT
+						&& Float:get_entvar(iHost, var_npcspawntime) == PlayerF[iPlayer][PlrShadowSpawn])))
 				{
 					static Float:fHealth, iClone, bool:bClonePlayer
 
@@ -1526,6 +1532,8 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					{
 						if (bClonePlayer)
 							player_heal(iClone, SHADOW_REGEN, iPlayer, true)
+						else
+							ExecuteHamB(Ham_TakeDamage, iClone, iPlayer, iPlayer, SHADOW_REGEN, DMG_NPC_HEAL)
 
 						player_heal(iPlayer, SHADOW_REGEN, iPlayer, true)
 
@@ -1540,6 +1548,7 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					if (fBlockFlood[iPlayer] < fGameTime)
 					{
 						if ((bClonePlayer && Player[iClone][PlrCaptureType] == CAPTURE_NORMAL)
+							|| (!bClonePlayer && get_entvar(iClone, var_npccapture) > 0)
 							|| (g_iSilenceTeam != -1 && g_iSilenceTeam != iTeam))
 						{
 							if (PlayerF[iPlayer][PlrCloneTimeValue] > 0.0)
@@ -2356,9 +2365,10 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 			fNewDamage = fDamage * FALL_EASING
 			SetHamParamFloat(4, fNewDamage)
 		}
-		else if (!is_nullent(iGroundEnt) && get_entvar(iGroundEnt, var_impulse) == IMPULSE_ZOMBIE)
+		else if (!is_nullent(iGroundEnt) && get_entvar(iGroundEnt, var_impulse) == IMPULSE_MINION)
 		{
-			ExecuteHamB(Ham_TakeDamage, iGroundEnt, 0, iGroundEnt, 9000.0, DMG_FALL)
+			if (get_entvar(iGroundEnt, var_skin) + 1 != iVictimTeam)
+				ExecuteHamB(Ham_TakeDamage, iGroundEnt, iVictim, iVictim, fDamage * FALL_DAMAGE, DMG_FALL)
 			fNewDamage = fDamage * FALL_EASING
 			SetHamParamFloat(4, fNewDamage)
 		}
@@ -2546,7 +2556,7 @@ public fw_EnvExposion_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFla
 	if (!is_entity_player(iAttacker))
 		return HAM_IGNORED
 
-	if (get_entvar(iVictim, var_impulse) == IMPULSE_ZOMBIE)
+	if (get_entvar(iVictim, var_impulse) == IMPULSE_MINION)
 	{
 		new iOwner = get_entvar(iVictim, var_npcowner)
 
@@ -4977,8 +4987,8 @@ player_reset_abil1_charge(iPlayer)
 {
 	new iKnifeId = Player[iPlayer][PlrKnife]
 
-	new iChargeBooster = player_item_get_value(iPlayer, g_iChargeBoosterItemId)
-	if (g_iChargeBoosterItemId > -1 && iChargeBooster > 0
+	new iChargeBooster = g_iChargeBoosterItemId > -1 ? player_item_get_value(iPlayer, g_iChargeBoosterItemId) : 0
+	if (iChargeBooster > 0
 		&& player_item_get_mode(iPlayer, g_iChargeBoosterItemId)
 		&& !g_bIsRoundEnded
 		&& !CheckPlayerGameFlag(iPlayer, PLGF_IS_DISABLED_INVENTORY))
@@ -5142,8 +5152,11 @@ accept_dealt_damage(iVictim, iAttacker)
 			new iHealth = pev(iVictim, pev_health)
 			if (iHealth > 0) iHealthTmp -= iHealth
 
-			Player[iAttacker][PlrDamageAccept][iVictim] += iHealthTmp
-			Player[iAttacker][PlrDamageAcceptRnd][iVictim] += iHealthTmp
+			if (iHealthTmp > 0)
+			{
+				Player[iAttacker][PlrDamageAccept][iVictim] += iHealthTmp
+				Player[iAttacker][PlrDamageAcceptRnd][iVictim] += iHealthTmp
+			}
 		}
 
 		Player[iVictim][PlrHealthTmp] = 0
@@ -8116,6 +8129,7 @@ public bool:_21kc_player_shadow(plugin, num_params)
 		send_msg_ScreenFade((1<<12), (1<<8), (1<<4), {0, 0, 255}, 100, MSG_ONE, _, iPlayer)
 	}
 
+	PlayerF[iPlayer][PlrShadowSpawn] = is_entity_player(iTarget) ? 0.0 : Float:get_entvar(iTarget, var_npcspawntime)
 	Player[iPlayer][PlrVisibility] = VIS_SHADOW;
 	SetPlayerGameFlag(iPlayer, PLGF_IN_UNABILITY);
 	Player[iPlayer][PlrClone] = iTarget
@@ -8202,6 +8216,14 @@ public bool:_21kc_player_in_darkness(plugin, num_params)
 	return g_iDarknessTeam > 0
 		&& Player[iPlayer][PlrTeam] != g_iDarknessTeam
 		&& Player[iPlayer][PlrVision] != VISION_NIGHT
+}
+
+public bool:_21kc_player_has_hpscan(plugin, num_params)
+{
+	new iPlayer = get_param(1)
+	return CheckPlayerGameFlag(iPlayer, PLGF_IS_ALIVE)
+		&& is_hp_scan_available(iPlayer)
+		&& (g_iDarknessTeam == -1 || g_iDarknessTeam == Player[iPlayer][PlrTeam])
 }
 
 public bool:_21kc_silence(plugin, num_params)

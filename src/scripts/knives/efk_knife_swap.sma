@@ -1,4 +1,5 @@
 #include <amxmodx>
+#include <hamsandwich>
 #include <reapi>
 #include <fakemeta>
 #include <efk_core>
@@ -112,7 +113,14 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 		return PLUGIN_CONTINUE
 
 	if (!is_entity_player(iTarget))
+	{
+		if (swap_minion_target(iPlayer, iTarget))
+		{
+			kc_player_set_crosshair(iPlayer, !bDistanceAllowed ? CROSSHAIR_FAR : (swap_minion(iPlayer, iTarget, true) ? CROSSHAIR_OK : CROSSHAIR_CANNOT))
+			return PLUGIN_HANDLED
+		}
 		return PLUGIN_CONTINUE
+	}
 
 	if (get_member(iPlayer, m_iTeam) == get_member(iTarget, m_iTeam))
 	{
@@ -124,10 +132,60 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 	return PLUGIN_CONTINUE
 }
 
+bool:swap_minion_target(iPlayer, iTarget)
+{
+	return bool:(iTarget > MaxClients && is_entity(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+		&& get_entvar(iTarget, var_npccapture) <= 0 && !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& get_entvar(iTarget, var_skin) + 1 != get_member(iPlayer, m_iTeam))
+}
+
+bool:swap_minion(iPlayer, iMinion, bool:bPreview=false)
+{
+	new Float:vPlayer[3], Float:vMinion[3], Float:vPlayerMins[3]
+	get_entvar(iPlayer, var_origin, vPlayer)
+	get_entvar(iPlayer, var_mins, vPlayerMins)
+	get_entvar(iMinion, var_origin, vMinion)
+	vPlayer[2] += vPlayerMins[2]
+	vMinion[2] -= vPlayerMins[2]
+
+	new iHull = (get_entvar(iPlayer, var_flags) & FL_DUCKING) ? HULL_HEAD : HULL_HUMAN
+	engfunc(EngFunc_TraceHull, vMinion, vMinion, DONT_IGNORE_MONSTERS, iHull, iMinion, 0)
+	if (get_tr2(0, TR_StartSolid) || get_tr2(0, TR_AllSolid))
+		return false
+
+	engfunc(EngFunc_TraceMonsterHull, iMinion, vPlayer, vPlayer, DONT_IGNORE_MONSTERS, iPlayer, 0)
+	if (get_tr2(0, TR_StartSolid) || get_tr2(0, TR_AllSolid))
+		return false
+
+	if (!bPreview)
+	{
+		ExecuteHamB(Ham_TakeDamage, iMinion, iPlayer, iPlayer, 0.15, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+		engfunc(EngFunc_SetOrigin, iPlayer, vMinion)
+		engfunc(EngFunc_SetOrigin, iMinion, vPlayer)
+		new Float:fPlayerHealth = get_entvar(iPlayer, var_health)
+		new Float:fMinionHealth = get_entvar(iMinion, var_health)
+		set_entvar(iPlayer, var_health, fMinionHealth)
+		set_entvar(iMinion, var_health, fPlayerHealth)
+		set_entvar(iPlayer, var_flags, get_entvar(iPlayer, var_flags) & ~FL_ONGROUND)
+		set_entvar(iMinion, var_flags, get_entvar(iMinion, var_flags) & ~FL_ONGROUND)
+		kc_player_check_stuck_delayed(iPlayer, 0.3)
+		engfunc(EngFunc_EmitSound, iPlayer, CHAN_WEAPON, SOUND_SWAP, 1.0, ATTN_NORM, 0, PITCH_NORM)
+	}
+
+	return true
+}
+
 public efk_ability_pre(iPlayer, iTarget)
 {
 	if (!g_playerHasKnife[iPlayer])
 		return PLUGIN_CONTINUE
+
+	if (swap_minion_target(iPlayer, iTarget))
+	{
+		if (swap_minion(iPlayer, iTarget))
+			kc_player_set_abil1_charge(iPlayer, -1.0)
+		return PLUGIN_HANDLED
+	}
 
 	if (is_entity_player(iTarget))
 	{
