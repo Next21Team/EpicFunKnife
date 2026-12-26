@@ -384,6 +384,13 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 					{
 						if (iTeam != get_entvar(iEnt, var_skin) + 1)
 						{
+							if (get_entvar(iEnt, var_impulse) == IMPULSE_MINION)
+							{
+								if (get_entvar(iEnt, var_npccapture) > 0 || get_entvar(iEnt, var_solid) == SOLID_NOT)
+									continue
+								ExecuteHamB(Ham_TakeDamage, iEnt, iVictim, iVictim, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+								set_entvar(iEnt, var_flags, get_entvar(iEnt, var_flags) & ~FL_ONGROUND)
+							}
 							get_entvar(iEnt, var_origin, vEntOrigin)
 
 							fDistance = get_distance_f(vOrigin, vEntOrigin)
@@ -395,7 +402,7 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 
 							new iDmg = random_num(10, 15)
 
-							ExecuteHamB(Ham_TakeDamage, iEnt, 0, iEnt, float(iDmg), DMG_ENERGYBEAM)
+							ExecuteHamB(Ham_TakeDamage, iEnt, iVictim, iVictim, float(iDmg), DMG_ENERGYBEAM)
 						}
 					}
 				}
@@ -1028,7 +1035,7 @@ public hammer_touch(iHammerEnt, iOther)
 
 hammer_hit_minion(iHammerEnt, iOwner, iMinion)
 {
-	if (get_entvar(iMinion, var_skin) + 1 == get_user_team(iOwner))
+	if (get_entvar(iMinion, var_npccapture) > 0 || get_entvar(iMinion, var_skin) + 1 == get_user_team(iOwner))
 		return
 
 	new Float:fGameTime = get_gametime()
@@ -1448,7 +1455,7 @@ hammer_impact_knockback(iOwner, const Float:vOrigin[3])
 	while ((iMinion = engfunc(EngFunc_FindEntityInSphere, iMinion, vOrigin, IMPACT_RADIUS)) > 0)
 	{
 		if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || (get_entvar(iMinion, var_flags) & FL_KILLME)
-			|| get_entvar(iMinion, var_skin) + 1 == iTeam)
+			|| get_entvar(iMinion, var_npccapture) > 0 || get_entvar(iMinion, var_solid) == SOLID_NOT || get_entvar(iMinion, var_skin) + 1 == iTeam)
 			continue
 
 		get_entvar(iMinion, var_origin, vTargetOrigin)

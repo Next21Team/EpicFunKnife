@@ -409,7 +409,7 @@ bool:minion_can_be_flashed(iPlayer, iMinion)
 	if (iMinion <= MaxClients || !is_entity(iMinion) || (get_entvar(iMinion, var_flags) & FL_KILLME))
 		return false
 
-	if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || get_entvar(iMinion, var_solid) == SOLID_NOT)
+	if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || get_entvar(iMinion, var_solid) == SOLID_NOT || get_entvar(iMinion, var_npccapture) > 0)
 		return false
 
 	return get_entvar(iMinion, var_skin) + 1 != get_member(iPlayer, m_iTeam)
@@ -658,7 +658,7 @@ public bug_think(iEnt)
 
 			iEnemy = get_entvar(iEnt, var_enemy)
 
-			if (!iEnemy || !is_user_alive(iEnemy))
+			if (!is_user_alive(iEnemy) && !minion_can_be_flashed(get_entvar(iEnt, var_bug_realowner), iEnemy))
 				iEnemy = best_visible_enemy(iEnt, vOrigin)
 
 			if (iEnemy)
@@ -666,7 +666,13 @@ public bug_think(iEnt)
 				static Float:vTarget[3]
 
 				static Float:vEyePosition[3]
-				get_eye_position(iEnemy, vEyePosition)
+				if (is_entity_player(iEnemy))
+					get_eye_position(iEnemy, vEyePosition)
+				else
+				{
+					get_entvar(iEnemy, var_origin, vEyePosition)
+					vEyePosition[2] += get_entvar(iEnemy, var_npctype) ? 32.0 : 10.0
+				}
 
 				xs_vec_sub(vEyePosition, vOrigin, vDir)
 				xs_vec_normalize(vDir, vTarget)
@@ -766,36 +772,33 @@ public bug_touch(iEnt, iOther)
 
 		fNextAttack = Float:get_entvar(iEnt, var_bug_nextattack)
 
-		if (fNextAttack < fGameTime && is_user_alive(iOther))
+		new iOwner = get_entvar(iEnt, var_bug_realowner)
+		new bool:bPlayer = bool:is_user_alive(iOther)
+		if (fNextAttack < fGameTime && is_user_alive(iOwner)
+			&& (bPlayer ? get_user_team(iOwner) != get_user_team(iOther) : minion_can_be_flashed(iOwner, iOther)))
 		{
-			new iOwner = get_entvar(iEnt, var_bug_realowner)
-			if (get_user_team(iOwner) != get_user_team(iOther))
+			if (bPlayer)
 			{
-				if (kc_player_check_game_flag(iOther, PLGF_IN_UNABILITY)
-					&& kc_player_get_visibility(iOther) != VIS_CLONE)
+				if (kc_player_check_game_flag(iOther, PLGF_IN_UNABILITY) && kc_player_get_visibility(iOther) != VIS_CLONE)
 				{
 					kill_bug(iEnt)
 					return
 				}
-
 				kc_player_set_death_reason(iOther, "DEATH_REASON_BUG")
 				set_member(iOther, m_LastHitGroup, HIT_GENERIC)
-				ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, BUG_DAMAGE, DMG_SLASH)
-
-				if (is_user_alive(iOther) && kc_player_get_vision(iOther) != VISION_BLIND &&
-					!kc_player_in_freeze(iOther) && !kc_player_in_chill(iOther))
-				{
-					send_msg_ScreenFade((1<<12), 200, (1<<12), {255, 255, 255}, 255, MSG_ONE, _, iOther)
-				}
-
-				if (--Player[iOwner][PlrBugCuts] == 0)
-				{
-					kill_bug(iEnt)
-					return
-				}
-
-				set_entvar(iEnt, var_bug_nextattack, fGameTime + 0.5)
 			}
+
+			ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, BUG_DAMAGE, DMG_SLASH)
+			if (bPlayer && is_user_alive(iOther) && kc_player_get_vision(iOther) != VISION_BLIND
+				&& !kc_player_in_freeze(iOther) && !kc_player_in_chill(iOther))
+				send_msg_ScreenFade((1<<12), 200, (1<<12), {255, 255, 255}, 255, MSG_ONE, _, iOther)
+
+			if (--Player[iOwner][PlrBugCuts] == 0)
+			{
+				kill_bug(iEnt)
+				return
+			}
+			set_entvar(iEnt, var_bug_nextattack, fGameTime + 0.5)
 		}
 
 		set_entvar(iEnt, var_bug_nexthit, fGameTime + 0.1)
@@ -865,6 +868,22 @@ best_visible_enemy(iEnt, const Float:vOrigin[])
 		if (vMins[0] > vAbsMaxs[0] || vMins[1] > vAbsMaxs[1] || vMins[2] > vAbsMaxs[2] ||
 			vMaxs[0] < vAbsMins[0 ] || vMaxs[1] < vAbsMins[1] || vMaxs[2] < vAbsMins[2])
 				continue
+
+		set_entvar(iEnt, var_enemy, iTarget)
+		return iTarget
+	}
+
+	iTarget = NULLENT
+	while ((iTarget = rg_find_ent_by_class(iTarget, CLASSNAME_MINION)))
+	{
+		if (!minion_can_be_flashed(iOwner, iTarget))
+			continue
+
+		get_entvar(iTarget, var_absmin, vAbsMins)
+		get_entvar(iTarget, var_absmax, vAbsMaxs)
+		if (vMins[0] > vAbsMaxs[0] || vMins[1] > vAbsMaxs[1] || vMins[2] > vAbsMaxs[2] ||
+			vMaxs[0] < vAbsMins[0] || vMaxs[1] < vAbsMins[1] || vMaxs[2] < vAbsMins[2])
+			continue
 
 		set_entvar(iEnt, var_enemy, iTarget)
 		return iTarget

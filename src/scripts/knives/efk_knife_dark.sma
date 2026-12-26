@@ -56,7 +56,7 @@ enum _:PlayerData
 
 new
 	g_iKnifeId, g_ePlayerData[MAX_PLAYERS][PlayerData],
-	g_iDarknessInitiator, g_iDarknessShadow,
+	g_iDarknessInitiator, g_iDarknessShadow, Float:g_fDarknessShadowSpawn,
 	g_iBlackboxEnt,
 	Float:g_vDarknessOrigin[3], Float:g_vDarknessAngles[3],
 	g_pKnifePMdl
@@ -131,6 +131,13 @@ public fw_Player_PostDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlag
 	return HAM_IGNORED
 }
 
+bool:dark_ally_minion(iPlayer, iTarget)
+{
+	return bool:(iTarget > MaxClients && !is_nullent(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& get_entvar(iTarget, var_npccapture) <= 0 && get_entvar(iTarget, var_skin) + 1 == get_member(iPlayer, m_iTeam))
+}
+
 public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDistanceAllowed)
 {
 	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
@@ -138,7 +145,7 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 
 	if (!is_entity_player(iTarget))
 	{
-		if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION && get_entvar(iTarget, var_skin) + 1 == get_member(iPlayer, m_iTeam))
+		if (dark_ally_minion(iPlayer, iTarget))
 		{
 			kc_player_set_crosshair(iPlayer, bDistanceAllowed ? CROSSHAIR_OK : CROSSHAIR_FAR)
 			return PLUGIN_HANDLED
@@ -183,7 +190,7 @@ public efk_ability_pre(iPlayer, iTarget)
 	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
 		return PLUGIN_CONTINUE
 
-	if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION && get_entvar(iTarget, var_skin) + 1 == get_member(iPlayer, m_iTeam))
+	if (dark_ally_minion(iPlayer, iTarget))
 	{
 		if (!efk_ability(iPlayer, iTarget))
 		{
@@ -219,6 +226,8 @@ public efk_ability2(iPlayer)
 		client_cmd(0, "spk %s", SOUND_DARKNESS)
 
 		g_iDarknessShadow = Player[iPlayer][PlrShadow]
+		if (dark_ally_minion(iPlayer, g_iDarknessShadow))
+			g_fDarknessShadowSpawn = get_entvar(g_iDarknessShadow, var_npcspawntime)
 		get_entvar(iPlayer, var_origin, g_vDarknessOrigin)
 		get_entvar(iPlayer, var_v_angle, g_vDarknessAngles)
 
@@ -314,7 +323,8 @@ reset_darkness_initator()
 		return
 	}
 
-	if (!is_user_alive(iShadow) && get_entvar(iShadow, var_impulse) != IMPULSE_MINION)
+	if (!is_user_alive(iShadow) && (!dark_ally_minion(iPlayer, iShadow)
+		|| g_fDarknessShadowSpawn != Float:get_entvar(iShadow, var_npcspawntime)))
 	{
 		move_to_darkness_position(iPlayer)
 		return

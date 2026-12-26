@@ -135,7 +135,7 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 bool:swap_minion_target(iPlayer, iTarget)
 {
 	return bool:(iTarget > MaxClients && is_entity(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
-		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& get_entvar(iTarget, var_npccapture) <= 0 && !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
 		&& get_entvar(iTarget, var_skin) + 1 != get_member(iPlayer, m_iTeam))
 }
 

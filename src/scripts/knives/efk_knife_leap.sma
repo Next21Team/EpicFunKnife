@@ -1752,7 +1752,7 @@ bool:kunai_is_minion_target(iTarget, iOwner)
 	if (iTarget <= MaxClients || iTarget >= MINION_BIND_ENTS || !is_entity(iTarget) || (get_entvar(iTarget, var_flags) & FL_KILLME))
 		return false
 
-	if (get_entvar(iTarget, var_impulse) != IMPULSE_MINION)
+	if (get_entvar(iTarget, var_impulse) != IMPULSE_MINION || get_entvar(iTarget, var_npccapture) > 0 || get_entvar(iTarget, var_solid) == SOLID_NOT)
 		return false
 
 	return !is_entity_player(iOwner) || get_member(iOwner, m_iTeam) != get_entvar(iTarget, var_skin) + 1

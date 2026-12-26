@@ -354,6 +354,7 @@ enum _:PlayerPropertiesF
 	Float:PlrInvisionStartTime,
 	Float:PlrCloneTimeValue,
 	Float:PlrCloneRegenTime,
+	Float:PlrShadowSpawn,
 	Float:PlrScreenFadeTime,
 	Float:PlrNightvisionTime,
 	Float:PlrPreGameTime,
@@ -1511,7 +1512,11 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 			}
 			case VIS_SHADOW:
 			{
-				if (!is_nullent(Player[iPlayer][PlrClone]))
+				new iHost = Player[iPlayer][PlrClone]
+				if (!is_nullent(iHost) && (is_entity_player(iHost)
+					|| (get_entvar(iHost, var_impulse) == IMPULSE_MINION && !(get_entvar(iHost, var_flags) & FL_KILLME)
+						&& get_entvar(iHost, var_skin) + 1 == iTeam && get_entvar(iHost, var_solid) != SOLID_NOT
+						&& Float:get_entvar(iHost, var_npcspawntime) == PlayerF[iPlayer][PlrShadowSpawn])))
 				{
 					static Float:fHealth, iClone, bool:bClonePlayer
 
@@ -1527,6 +1532,8 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					{
 						if (bClonePlayer)
 							player_heal(iClone, SHADOW_REGEN, iPlayer, true)
+						else
+							ExecuteHamB(Ham_TakeDamage, iClone, iPlayer, iPlayer, SHADOW_REGEN, DMG_NPC_HEAL)
 
 						player_heal(iPlayer, SHADOW_REGEN, iPlayer, true)
 
@@ -1541,6 +1548,7 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					if (fBlockFlood[iPlayer] < fGameTime)
 					{
 						if ((bClonePlayer && Player[iClone][PlrCaptureType] == CAPTURE_NORMAL)
+							|| (!bClonePlayer && get_entvar(iClone, var_npccapture) > 0)
 							|| (g_iSilenceTeam != -1 && g_iSilenceTeam != iTeam))
 						{
 							if (PlayerF[iPlayer][PlrCloneTimeValue] > 0.0)
@@ -4979,8 +4987,8 @@ player_reset_abil1_charge(iPlayer)
 {
 	new iKnifeId = Player[iPlayer][PlrKnife]
 
-	new iChargeBooster = player_item_get_value(iPlayer, g_iChargeBoosterItemId)
-	if (g_iChargeBoosterItemId > -1 && iChargeBooster > 0
+	new iChargeBooster = g_iChargeBoosterItemId > -1 ? player_item_get_value(iPlayer, g_iChargeBoosterItemId) : 0
+	if (iChargeBooster > 0
 		&& player_item_get_mode(iPlayer, g_iChargeBoosterItemId)
 		&& !g_bIsRoundEnded
 		&& !CheckPlayerGameFlag(iPlayer, PLGF_IS_DISABLED_INVENTORY))
@@ -8121,6 +8129,7 @@ public bool:_21kc_player_shadow(plugin, num_params)
 		send_msg_ScreenFade((1<<12), (1<<8), (1<<4), {0, 0, 255}, 100, MSG_ONE, _, iPlayer)
 	}
 
+	PlayerF[iPlayer][PlrShadowSpawn] = is_entity_player(iTarget) ? 0.0 : Float:get_entvar(iTarget, var_npcspawntime)
 	Player[iPlayer][PlrVisibility] = VIS_SHADOW;
 	SetPlayerGameFlag(iPlayer, PLGF_IN_UNABILITY);
 	Player[iPlayer][PlrClone] = iTarget

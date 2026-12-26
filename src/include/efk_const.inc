@@ -227,6 +227,7 @@ enum _:BlockAirFlags(<<=1)
 #define IMPULSE_THUNDER_STRIKE_BEAM	30000036
 #define IMPULSE_KUNAI				30000037
 #define IMPULSE_BLIND_EFFECT		30000038
+#define IMPULSE_NPC_CAPTURE			30000044
 #define IMPULSE_HAMMER				30000039
 
 #define MAX_PLAYER_MONEY			55000
@@ -260,6 +261,8 @@ enum _:BlockAirFlags(<<=1)
 #define DMG_NPC_HOLD				DMG_PARALYZE
 #define DMG_NPC_ACID				DMG_NERVEGAS
 #define DMG_NPC_NOGLOW				DMG_SHOCK
+#define DMG_NPC_PUSH			(DMG_NPC_HOLD | DMG_NPC_NOGLOW | DMG_CLUB)
+#define DMG_NPC_DISENERGY		(DMG_NPC_HOLD | DMG_SONIC)
 #define DMG_NPC_HEAL				DMG_DROWNRECOVER
 
 #define FALL_DAMAGE					0.9
@@ -294,6 +297,33 @@ enum _:BlockAirFlags(<<=1)
 
 #define var_iceclone_shell		var_iuser4
 
+#define var_npcthunder			var_vuser2
+enum _:NpcThunderState
+{
+	Float:NpcPowerDamage,
+	Float:NpcDecayAt,
+	Float:NpcRushUntil
+}
+
+#define var_npcwind				var_vuser3
+enum _:NpcWindState
+{
+	Float:NpcWindUntil,
+	Float:NpcWindGravity,
+	Float:NpcWindSlow
+}
+
+#define var_npcrazor			var_vuser4
+enum _:NpcRazorState
+{
+	Float:NpcPowerSpeed,
+	Float:NpcRecoverAt,
+	Float:NpcPunchSlowUntil
+}
+
+#define var_npchackuntil		var_dmgtime
+#define var_captureblockcharge	var_iuser1
+#define var_npccapture			var_euser4
 #define var_npctarget			var_iuser1
 #define var_npctype				var_iuser2
 #define var_npcspit				var_iuser3

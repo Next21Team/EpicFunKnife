@@ -967,6 +967,15 @@ public watershell_think(iSphere)
 		}
 	}
 
+	new iMinion = NULLENT
+	while ((iMinion = rg_find_ent_by_class(iMinion, CLASSNAME_MINION)))
+	{
+		if (get_entvar(iMinion, var_impulse) == IMPULSE_MINION && !(get_entvar(iMinion, var_flags) & FL_KILLME)
+			&& get_entvar(iMinion, var_solid) != SOLID_NOT && get_entvar(iMinion, var_skin) + 1 == iSphereTeam
+			&& fm_entity_range(iMinion, iSphere) < 256.0)
+			ExecuteHamB(Ham_TakeDamage, iMinion, iSphere, iOwner, WATER_SPHERE_REGEN_HP, DMG_NPC_HEAL)
+	}
+
 	set_entvar(iSphere, var_nextthink, get_gametime() + WATER_SPHERE_REGEN_DELAY)
 }
 

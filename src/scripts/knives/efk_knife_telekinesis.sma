@@ -505,7 +505,7 @@ public efk_ability_pre(iPlayer, iTarget)
 bool:telekinesis_valid_minion(iTarget)
 {
 	return bool:(iTarget > MaxClients && is_entity(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
-		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT)
+		&& get_entvar(iTarget, var_npccapture) <= 0 && !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT)
 }
 
 bool:telekinesis_valid_target(iTarget)

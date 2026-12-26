@@ -269,7 +269,9 @@ public acidtrap_monster_scan()
 		new iMinion = NULLENT
 		while ((iMinion = rg_find_ent_by_class(iMinion, CLASSNAME_MINION)))
 		{
-			if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || (get_entvar(iMinion, var_flags) & FL_KILLME))
+			if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || (get_entvar(iMinion, var_flags) & FL_KILLME)
+				|| get_entvar(iMinion, var_skin) == get_entvar(iTrapEnt, var_skin) || get_entvar(iMinion, var_solid) == SOLID_NOT
+				|| get_entvar(iMinion, var_npccapture) > 0)
 				continue
 
 			get_entvar(iMinion, var_absmin, vMinionMins)
@@ -282,6 +284,22 @@ public acidtrap_monster_scan()
 
 			acidtrap_touch(iTrapEnt, iMinion)
 			break
+		}
+	}
+
+	new const szAreas[][] = { CLASSNAME_ACIDG, CLASSNAME_ACIDP }
+	for (new i; i < sizeof szAreas; i++)
+	{
+		iTrapEnt = NULLENT
+		while ((iTrapEnt = rg_find_ent_by_class(iTrapEnt, szAreas[i])))
+		{
+			if (get_entvar(iTrapEnt, var_flags) & FL_KILLME)
+				continue
+
+			new iMinion = NULLENT
+			while ((iMinion = rg_find_ent_by_class(iMinion, CLASSNAME_MINION)))
+				if (entity_intersects(iTrapEnt, iMinion))
+					acidcloud_touch(iTrapEnt, iMinion)
 		}
 	}
 }
@@ -1157,7 +1175,7 @@ acidtrap_activate(iAcidtrapEnt)
 
 					if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION)
 					{
-						ExecuteHamB(Ham_TakeDamage, iTarget, iAcidtrapEnt, get_entvar(iAcidtrapEnt, var_owner), fFreezeTime, DMG_NPC_HOLD | DMG_NPC_ACID)
+						ExecuteHamB(Ham_TakeDamage, iTarget, iAcidtrapEnt, get_entvar(iAcidtrapEnt, var_owner), fFreezeTime + ACIDTRAP_ADDTIME_FREEZE, DMG_NPC_HOLD | DMG_NPC_ACID)
 						acidtrap_create_beam(iAcidtrapEnt, iTarget)
 						continue
 					}
@@ -1522,6 +1540,8 @@ public acidcloud_touch(iAcidcloudEnt, iOther)
 		return HC_CONTINUE
 
 	new iOwner = get_entvar(iAcidcloudEnt, var_owner)
+	if (!is_entity_player(iOwner) || !is_user_connected(iOwner))
+		return HC_CONTINUE
 
 	if (iOther <= MaxClients)
 	{
@@ -1545,15 +1565,19 @@ public acidcloud_touch(iAcidcloudEnt, iOther)
 	}
 	else if ((get_entvar(iOther, var_flags) & FL_MONSTER) && get_entvar(iOther, var_skin) + 1 != Player[iOwner][PlrTeam])
 	{
-		static Float:fOtherDamageDelay[MAX_PLAYERS + 1]
+		static Float:fOtherDamageDelay[2049], Float:fSpawn[2049]
+		if (iOther >= sizeof fOtherDamageDelay || get_entvar(iOther, var_solid) == SOLID_NOT
+			|| (get_entvar(iOther, var_flags) & FL_KILLME) || get_entvar(iOther, var_npccapture) > 0)
+			return HC_CONTINUE
 		new Float:fGameTime = get_gametime()
 
-		if (fOtherDamageDelay[iOwner] > fGameTime)
+		if (fOtherDamageDelay[iOther] > fGameTime && fSpawn[iOther] == Float:get_entvar(iOther, var_npcspawntime))
 			return HC_CONTINUE
 
 		ExecuteHamB(Ham_TakeDamage, iOther, iOwner, iOwner, 5.0, DMG_ACID)
 
-		fOtherDamageDelay[iOwner] = fGameTime + 0.5
+		fSpawn[iOther] = get_entvar(iOther, var_npcspawntime)
+		fOtherDamageDelay[iOther] = fGameTime + 0.5
 	}
 
 	return HC_CONTINUE

@@ -781,7 +781,11 @@ public RG_CBasePlayer_PostThink_Pre(iPlayer)
 
 necro_use_ultimate(iPlayer, iSlot, iKey)
 {
-	if (Player[iPlayer][PlrModeChangeAfterLanding] != MODE_CHANGE_NONE
+	new iTarget = Player[iPlayer][PlrMinionEnt][iSlot]
+	if (iTarget && is_entity(iTarget) && get_entvar(iTarget, var_npccapture) > 0)
+		return
+
+	if (Player[iPlayer][PlrModeChangeOrdered] || Player[iPlayer][PlrModeChangeAfterLanding] != MODE_CHANGE_NONE
 		|| kc_player_in_silence(iPlayer) || kc_player_in_darkness(iPlayer))
 		return
 
@@ -1410,9 +1414,20 @@ Float:necro_get_move_speed(iMinion, bool:bReturning=false)
 	if (fPainElapsed < MINION_PAIN_TIME)
 		fMul = floatmin(fMul, MINION_PAIN_MIN_MUL + (1.0 - MINION_PAIN_MIN_MUL) * fPainElapsed / MINION_PAIN_TIME)
 
-	fSpeed *= fMul
+	new Float:vWind[NpcWindState], Float:vThunder[NpcThunderState]
+	get_entvar(iMinion, var_npcwind, vWind)
+	get_entvar(iMinion, var_npcthunder, vThunder)
+	if (vWind[NpcWindUntil] > get_gametime())
+		fMul = floatclamp(fMul + vWind[NpcWindSlow], 0.0001, 1.0)
+	if (vThunder[NpcRushUntil] > get_gametime())
+		fSpeed += 10.0
 
-	return fSpeed
+	new Float:vRazor[NpcRazorState]
+	get_entvar(iMinion, var_npcrazor, vRazor)
+	if (vRazor[NpcPunchSlowUntil] > get_gametime())
+		fMul = floatmin(fMul, 0.5)
+
+	return floatmax(1.0, fSpeed + vRazor[NpcPowerSpeed]) * fMul
 }
 
 bool:necro_find_minion_slot(iEnt, &iOwner, &iSlot)
@@ -1513,8 +1528,14 @@ necro_tick(iPlayer, Float:fGameTime, bool:bDarkness)
 	for (new i; i < MAX_MINION_SLOTS; i++)
 	{
 		new iChargeEnt = Player[iPlayer][PlrMinionEnt][i]
-		if (iChargeEnt && is_entity(iChargeEnt) && !(get_entvar(iChargeEnt, var_flags) & FL_KILLME))
-			Player[iPlayer][PlrMinionCharge][i] = floatmin(100.0, Player[iPlayer][PlrMinionCharge][i] + ABIL1_CHARGE * fChargeDt)
+		if (!iChargeEnt || !is_entity(iChargeEnt) || (get_entvar(iChargeEnt, var_flags) & FL_KILLME))
+			continue
+
+		new iCapture = get_entvar(iChargeEnt, var_npccapture)
+		if (iCapture > 0 && is_entity(iCapture) && get_entvar(iCapture, var_captureblockcharge))
+			continue
+
+		Player[iPlayer][PlrMinionCharge][i] = floatmin(100.0, Player[iPlayer][PlrMinionCharge][i] + ABIL1_CHARGE * fChargeDt)
 	}
 
 	new szSoulHint[24]
@@ -1833,6 +1854,9 @@ necro_request_mode_change(iOwner, iButtons)
 	for (new i; i < iCount; i++)
 	{
 		new iMinion = Player[iOwner][PlrMinionEnt][i]
+		if (get_entvar(iMinion, var_npccapture) > 0)
+			return
+
 		if (g_bMinionClimb[iMinion])
 		{
 			necro_drop_from_wall(iMinion)
@@ -2090,7 +2114,7 @@ bool:necro_set_zerglings_mode(iOwner)
 	if (!iHeavy || !is_entity(iHeavy) || (get_entvar(iHeavy, var_flags) & FL_KILLME))
 		return false
 
-	if (g_bUltraBurrowed[iHeavy] || g_bMinionClimb[iHeavy] || !(get_entvar(iHeavy, var_flags) & FL_ONGROUND))
+	if (get_entvar(iHeavy, var_npccapture) > 0 || g_bUltraBurrowed[iHeavy] || g_bMinionClimb[iHeavy] || !(get_entvar(iHeavy, var_flags) & FL_ONGROUND))
 		return false
 
 	new Float:vOrigin[3], Float:vAngles[3]
@@ -2325,6 +2349,7 @@ spit_touch(iSpitEnt, iOther)
 	}
 
 	new Float:fSpitDamage = get_entvar(iSpitEnt, var_npctype) == 2 ? HYDRA_SPIT_DAMAGE : SPIT_DAMAGE
+	fSpitDamage += Float:get_entvar(iSpitEnt, var_dmg)
 
 	if (is_entity_player(iOther))
 	{
@@ -2659,10 +2684,10 @@ necro_fire_heavy_laser(iPlayer)
 	{
 		kc_player_set_death_reason(iHit, "DEATH_REASON_MINION")
 		set_member(iHit, m_LastHitGroup, HIT_GENERIC)
-		ExecuteHamB(Ham_TakeDamage, iHit, iHeavy, iPlayer, LASER_DAMAGE, DMG_ENERGYBEAM)
+		ExecuteHamB(Ham_TakeDamage, iHit, iHeavy, iPlayer, LASER_DAMAGE + necro_bonus_damage(iHeavy), DMG_ENERGYBEAM)
 	}
 	else if (iHit)
-		ExecuteHamB(Ham_TakeDamage, iHit, iHeavy, iPlayer, LASER_DAMAGE, DMG_ENERGYBEAM)
+		ExecuteHamB(Ham_TakeDamage, iHit, iHeavy, iPlayer, LASER_DAMAGE + necro_bonus_damage(iHeavy), DMG_ENERGYBEAM)
 }
 
 Float:necro_ray_box(const Float:vStart[3], const Float:vDir[3], const Float:vMins[3], const Float:vMaxs[3], Float:fMaxDistance)
@@ -3112,6 +3137,7 @@ bool:necro_launch_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], const Float:vT
 	set_entvar(iSpitEnt, var_owner, iOwner)
 	set_entvar(iSpitEnt, var_npctype, get_entvar(iHeavyEnt, var_npctype))
 	set_entvar(iSpitEnt, var_spit_source, iHeavyEnt)
+	set_entvar(iSpitEnt, var_dmg, necro_bonus_damage(iHeavyEnt))
 	set_entvar(iSpitEnt, var_spit_reflected, 0)
 	set_entvar(iSpitEnt, var_fuser1, get_gametime() + SPIT_LIFETIME)
 	set_entvar(iSpitEnt, var_nextthink, get_gametime() + SPIT_SCAN_INTERVAL)
@@ -3157,10 +3183,17 @@ bool:necro_release_heavy_spit(iHeavyEnt, iOwner, const Float:vOrigin[3])
 	return true
 }
 
+Float:necro_bonus_damage(iMinion)
+{
+	new Float:vThunder[NpcThunderState]
+	get_entvar(iMinion, var_npcthunder, vThunder)
+	return vThunder[NpcPowerDamage]
+}
+
 Float:necro_minion_melee_damage(iMinion, bool:bHeavy)
 {
 	new Float:fDamage = bHeavy ? random_float(HEAVY_MIN_DAMAGE, HEAVY_MAX_DAMAGE) : random_float(ZERGLING_MIN_DAMAGE, ZERGLING_MAX_DAMAGE)
-	return get_entvar(iMinion, var_npctype) == 2 ? fDamage * HYDRA_MELEE_DAMAGE_MUL : fDamage
+	return (get_entvar(iMinion, var_npctype) == 2 ? fDamage * HYDRA_MELEE_DAMAGE_MUL : fDamage) + necro_bonus_damage(iMinion)
 }
 
 necro_attack_entity(iMinion, iOwner, iTarget, bool:bHeavy)
@@ -4370,6 +4403,13 @@ public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits
 		return HAM_SUPERCEDE
 	}
 
+	if (iDmgBits == DMG_SLOWFREEZE && is_entity_player(iAttacker)
+		&& Player[iAttacker][PlrTeam] == Player[iOwner][PlrTeam] && get_entvar(iMinionEnt, var_npccapture) <= 0)
+	{
+		necro_minion_chill(iMinionEnt)
+		return HAM_SUPERCEDE
+	}
+
 	new iDamagedSlot, iDamagedOwner
 	necro_find_minion_slot(iMinionEnt, iDamagedOwner, iDamagedSlot)
 
@@ -4380,6 +4420,52 @@ public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits
 			if (Float:get_entvar(iMinionEnt, var_npcspawntime) + NPC_TEAMMATE_DAMAGE_TIME < fGameTime)
 				return HAM_SUPERCEDE
 		}
+	}
+
+	if (iDmgBits == DMG_NPC_DISENERGY)
+	{
+		if (iDamagedOwner == iOwner)
+			Player[iOwner][PlrMinionCharge][iDamagedSlot] = floatmax(0.0, Player[iOwner][PlrMinionCharge][iDamagedSlot] - random_float(20.0, 25.0))
+		return HAM_SUPERCEDE
+	}
+
+	if (get_entvar(iMinionEnt, var_npccapture) > 0)
+	{
+		if (fDamage > 5.0 && !(iDmgBits & (DMG_NPC_HOLD | DMG_NPC_BLIND | DMG_SLOWFREEZE | DMG_BURN)))
+			set_entvar(iMinionEnt, var_npccapture, 0)
+		return HAM_SUPERCEDE
+	}
+
+	if ((iDmgBits & DMG_NPC_HOLD) && iInflictor > MaxClients && is_entity(iInflictor)
+		&& get_entvar(iInflictor, var_impulse) == IMPULSE_NPC_CAPTURE)
+	{
+		if (iDamagedOwner == iOwner && !g_bUltraBurrowed[iMinionEnt])
+		{
+			if (necro_minion_is_frozen(iMinionEnt))
+				necro_minion_unfreeze(iMinionEnt)
+			g_fMinionChilledUntil[iMinionEnt] = 0.0
+			g_iMinionBurnCycles[iMinionEnt] = 0
+			Player[iOwner][PlrMinionJumpUntil][iDamagedSlot] = 0.0
+			Player[iOwner][PlrModeChangeOrdered] = false
+			Player[iOwner][PlrModeChangeAfterLanding] = MODE_CHANGE_NONE
+			if (Player[iOwner][PlrLaserPendingAt] > 0.0 || Player[iOwner][PlrLaserIndicateEndAt] > 0.0)
+			{
+				Player[iOwner][PlrLaserPendingAt] = 0.0
+				Player[iOwner][PlrLaserIndicateEndAt] = 0.0
+				necro_clear_laser_glow(iOwner)
+			}
+			new Float:vWind[NpcWindState]
+			get_entvar(iMinionEnt, var_npcwind, vWind)
+			if (vWind[NpcWindSlow] > 0.0)
+			{
+				set_entvar(iMinionEnt, var_npcwind, NULL_VECTOR)
+				set_entvar(iMinionEnt, var_gravity, 1.0)
+			}
+			necro_minion_hold(iMinionEnt, 0.0, false, true)
+			set_entvar(iMinionEnt, var_velocity, NULL_VECTOR)
+			set_entvar(iMinionEnt, var_npccapture, iInflictor)
+		}
+		return HAM_SUPERCEDE
 	}
 
 	new Float:vOrigin[3]
@@ -4412,11 +4498,9 @@ public npc_TakeDamage(iMinionEnt, iInflictor, iAttacker, Float:fDamage, iDmgBits
 	{
 		new bool:bTelekinesis = bool:(iDmgBits & DMG_ENERGYBEAM)
 		if (bTelekinesis)
-		{
 			g_fMinionTelekinesisGlowUntil[iMinionEnt] = fGameTime + 1.0
-			if (necro_minion_is_frozen(iMinionEnt))
-				necro_minion_unfreeze(iMinionEnt)
-		}
+		if ((bTelekinesis || iDmgBits == DMG_NPC_PUSH) && necro_minion_is_frozen(iMinionEnt))
+			necro_minion_unfreeze(iMinionEnt)
 
 		necro_minion_hold(iMinionEnt, fDamage, bool:(iDmgBits & DMG_NPC_ACID), bTelekinesis || bool:(iDmgBits & DMG_NPC_NOGLOW))
 		return HAM_SUPERCEDE
@@ -4581,7 +4665,7 @@ public necro_blind_effect_think(iEffect)
 
 bool:necro_minion_is_held(iMinion)
 {
-	return bool:(g_fMinionHoldUntil[iMinion] > get_gametime())
+	return bool:(g_fMinionHoldUntil[iMinion] > get_gametime() || get_entvar(iMinion, var_npccapture) > 0)
 }
 
 necro_minion_hold(iMinion, Float:fTime, bool:bAcid, bool:bNoGlow)
@@ -4633,6 +4717,8 @@ bool:necro_minion_is_chilled(iMinion)
 
 necro_minion_update_glow(iMinion)
 {
+	new Float:vThunder[NpcThunderState]
+	get_entvar(iMinion, var_npcthunder, vThunder)
 	if (necro_minion_is_frozen(iMinion) || necro_minion_is_chilled(iMinion))
 	{
 		set_entvar(iMinion, var_rendermode, kRenderNormal)
@@ -4647,7 +4733,7 @@ necro_minion_update_glow(iMinion)
 		set_entvar(iMinion, var_rendercolor, Float:{255.0, 110.0, 0.0})
 		set_entvar(iMinion, var_renderamt, 16.0)
 	}
-	else if (necro_minion_is_held(iMinion) && !g_bMinionHoldNoGlow[iMinion])
+	else if (g_fMinionHoldUntil[iMinion] > get_gametime() && !g_bMinionHoldNoGlow[iMinion])
 	{
 		set_entvar(iMinion, var_rendermode, kRenderNormal)
 		set_entvar(iMinion, var_renderfx, kRenderFxGlowShell)
@@ -4665,6 +4751,12 @@ necro_minion_update_glow(iMinion)
 		set_entvar(iMinion, var_renderamt, 16.0)
 	}
 
+	else if (vThunder[NpcRushUntil] > get_gametime())
+	{
+		set_entvar(iMinion, var_renderfx, kRenderFxGlowShell)
+		set_entvar(iMinion, var_rendercolor, Float:{255.0, 255.0, 255.0})
+		set_entvar(iMinion, var_renderamt, 16.0)
+	}
 	else
 		set_entvar(iMinion, var_renderfx, kRenderFxNone)
 }
@@ -4946,6 +5038,48 @@ public necro_status_tick()
 	{
 		if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || (get_entvar(iMinion, var_flags) & FL_KILLME))
 			continue
+
+		new Float:vWind[NpcWindState], Float:vThunder[NpcThunderState]
+		get_entvar(iMinion, var_npcwind, vWind)
+		if (vWind[NpcWindUntil] > 0.0)
+		{
+			if (vWind[NpcWindUntil] <= fGameTime)
+			{
+				arrayset(vWind, 0.0, sizeof vWind)
+				set_entvar(iMinion, var_npcwind, vWind)
+			}
+			if (!g_bMinionClimb[iMinion])
+				set_entvar(iMinion, var_gravity, vWind[NpcWindGravity])
+		}
+
+		get_entvar(iMinion, var_npcthunder, vThunder)
+		if (vThunder[NpcRushUntil] > 0.0 && vThunder[NpcRushUntil] <= fGameTime)
+		{
+			vThunder[NpcRushUntil] = 0.0
+			set_entvar(iMinion, var_npcthunder, vThunder)
+			necro_minion_update_glow(iMinion)
+		}
+		if (vThunder[NpcPowerDamage] > 0.0 && vThunder[NpcDecayAt] <= fGameTime)
+		{
+			new Float:fStep = get_entvar(iMinion, var_waterlevel) >= 2 ? 3.0 : 1.0
+			if (necro_minion_is_frozen(iMinion) || necro_minion_is_chilled(iMinion) || g_iMinionBurnCycles[iMinion])
+				fStep *= 3.0
+			vThunder[NpcPowerDamage] = floatmax(0.0, vThunder[NpcPowerDamage] - fStep)
+			vThunder[NpcDecayAt] += 0.5
+			set_entvar(iMinion, var_npcthunder, vThunder)
+		}
+
+		new Float:vRazor[NpcRazorState]
+		get_entvar(iMinion, var_npcrazor, vRazor)
+		if (vRazor[NpcPowerSpeed] < 0.0 && vRazor[NpcRecoverAt] <= fGameTime)
+		{
+			new Float:fStep = get_entvar(iMinion, var_waterlevel) >= 2 ? 3.0 : 1.0
+			if (necro_minion_is_frozen(iMinion) || necro_minion_is_chilled(iMinion) || g_iMinionBurnCycles[iMinion])
+				fStep *= 3.0
+			vRazor[NpcPowerSpeed] = floatmin(0.0, vRazor[NpcPowerSpeed] + fStep)
+			vRazor[NpcRecoverAt] += 0.5
+			set_entvar(iMinion, var_npcrazor, vRazor)
+		}
 
 		if (g_fMinionFrozenUntil[iMinion] > 0.0 && g_fMinionFrozenUntil[iMinion] <= fGameTime)
 			necro_minion_unfreeze(iMinion)

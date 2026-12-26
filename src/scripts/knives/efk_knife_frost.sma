@@ -527,7 +527,8 @@ public fw_MinionTraceAttack(iVictim, iAttacker, Float:fDamage, Float:vDirection[
 	if (!is_entity_player(iAttacker) || g_eAttackState[AD_ATTACKER] != iAttacker)
 		return HAM_IGNORED
 
-	if (get_entvar(iVictim, var_impulse) != IMPULSE_MINION || (get_entvar(iVictim, var_flags) & FL_KILLME))
+	if (get_entvar(iVictim, var_impulse) != IMPULSE_MINION || (get_entvar(iVictim, var_flags) & FL_KILLME)
+		|| get_entvar(iVictim, var_npccapture) > 0 || get_entvar(iVictim, var_solid) == SOLID_NOT)
 		return HAM_IGNORED
 
 	if (get_entvar(iVictim, var_skin) + 1 == get_member(iAttacker, m_iTeam))
@@ -800,11 +801,17 @@ public icicle_touch(iIcicleEnt, iOther)
 				if (get_user_team(iOwner) != get_entvar(iOther, var_skin) + 1)
 				{
 					new Float:fDamage = icicle_get_damage(iIcicleEnt)
-					ExecuteHamB(Ham_TakeDamage, iOther, iIcicleEnt, iOwner, fDamage, get_entvar(iIcicleEnt, var_icicle_buffed) ? DMG_FREEZE : DMG_GENERIC)
+					new bool:bBuffed = get_entvar(iIcicleEnt, var_icicle_buffed)
+					new bool:bMinion = get_entvar(iOther, var_impulse) == IMPULSE_MINION && get_entvar(iOther, var_npccapture) <= 0
+					if (bMinion && bBuffed && Player[iOwner][Knife] == g_iKnifeId && random_float(0.0, 100.0) <= PlayerF[iOwner][CritChance])
+						fDamage = 2000.0
+					ExecuteHamB(Ham_TakeDamage, iOther, iIcicleEnt, iOwner, fDamage, bBuffed ? DMG_FREEZE : DMG_GENERIC)
+					if (bMinion && bBuffed && Player[iOwner][Knife] == g_iKnifeId && !(get_entvar(iOther, var_flags) & FL_KILLME))
+						try_increase_icicles_ammo(iOwner)
 
 					engfunc(EngFunc_EmitSound, iOther, CHAN_WEAPON, SOUND_ICICLE_DAMAGE, 1.0, ATTN_NORM, 0, PITCH_NORM)
-					rg_remove_entity(iIcicleEnt)
 					create_directed_bloodstream(iIcicleEnt)
+					rg_remove_entity(iIcicleEnt)
 					return
 				}
 			}
@@ -954,7 +961,18 @@ public ice_clone_think(iCloneEnt)
 	iTarget = NULLENT
 	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vOrigin, FROST_RADIUS)))
 	{
-		if (iTarget <= MaxClients || !(get_entvar(iTarget, var_flags) & FL_MONSTER) || get_entvar(iTarget, var_skin) + 1 == iTeam)
+		if (iTarget <= MaxClients || !(get_entvar(iTarget, var_flags) & FL_MONSTER)
+			|| (get_entvar(iTarget, var_flags) & FL_KILLME) || get_entvar(iTarget, var_solid) == SOLID_NOT || get_entvar(iTarget, var_npccapture) > 0)
+			continue
+
+		if (get_entvar(iTarget, var_skin) + 1 == iTeam)
+		{
+			if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION)
+				ExecuteHamB(Ham_TakeDamage, iTarget, iCloneEnt, iOwner, 0.0, DMG_SLOWFREEZE)
+			continue
+		}
+
+		if (!iTeam)
 			continue
 
 		new Float:vMonsterOrigin[3]
@@ -962,6 +980,8 @@ public ice_clone_think(iCloneEnt)
 
 		ExecuteHamB(Ham_TakeDamage, iTarget, iCloneEnt, iOwner, 0.0,
 			calc_freeze_level_by_distance(get_distance_f(vMonsterOrigin, vOrigin), FROST_RADIUS) == 2 ? DMG_FREEZE : DMG_SLOWFREEZE)
+		if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION)
+			try_increase_icicles_ammo(iOwner)
 	}
 
 	if (get_entvar(iCloneEnt, var_clone_buffed) && is_user_alive(iOwner))
@@ -1031,7 +1051,12 @@ public ice_clone_touch(iEnt, iOther)
 		new iOwner = get_entvar(iEnt, var_owner)
 		if (get_user_team(iOwner) != get_entvar(iOther, var_skin) + 1)
 		{
+			if (get_entvar(iOther, var_npccapture) > 0 || get_entvar(iOther, var_solid) == SOLID_NOT)
+				return
+			new bool:bFrozen = Float:get_entvar(iOther, var_framerate) == 0.0
 			ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, 0.0, DMG_FREEZE)
+			if (!bFrozen && get_entvar(iOther, var_impulse) == IMPULSE_MINION && is_user_connected(iOwner))
+				try_increase_icicles_ammo(iOwner)
 			ice_clone_remove(iEnt)
 		}
 	}
@@ -1156,7 +1181,8 @@ frost_buff_attack_post(iPlayer)
 		if (Player[iPlayer][FrostBuffTime] > 0.0 && iMinionVictim && is_entity(iMinionVictim)
 			&& !(get_entvar(iMinionVictim, var_flags) & FL_KILLME))
 		{
-			ExecuteHamB(Ham_TakeDamage, iMinionVictim, iPlayer, iPlayer, 0.0, DMG_FREEZE)
+			new bool:bMinionCrit = random_float(0.0, 100.0) <= PlayerF[iPlayer][CritChance]
+			ExecuteHamB(Ham_TakeDamage, iMinionVictim, iPlayer, iPlayer, bMinionCrit ? 2000.0 : 0.0, DMG_FREEZE)
 			kc_player_slow(iPlayer, 0.5, FREEEZE_ABIL_SLOW_TIME)
 			try_increase_icicles_ammo(iPlayer)
 		}

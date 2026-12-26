@@ -170,6 +170,38 @@ public plugin_init()
 	RegisterHookChain(RG_CBasePlayer_Spawn, "RG_CBasePlayer_Spawn_Post", true)
 }
 
+bool:wind_minion(iTarget)
+{
+	return bool:(iTarget > MaxClients && !is_nullent(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& get_entvar(iTarget, var_npccapture) <= 0)
+}
+
+public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDistanceAllowed)
+{
+	if (kc_player_get_knife(iPlayer) != g_iKnifeId || !wind_minion(iTarget))
+		return PLUGIN_CONTINUE
+
+	kc_player_set_crosshair(iPlayer, bDistanceAllowed ? CROSSHAIR_OK : CROSSHAIR_FAR)
+	return PLUGIN_HANDLED
+}
+
+public efk_ability_pre(iPlayer, iTarget)
+{
+	if (kc_player_get_knife(iPlayer) != g_iKnifeId || !wind_minion(iTarget))
+		return PLUGIN_CONTINUE
+
+	new bool:bAlly = get_entvar(iTarget, var_skin) + 1 == get_member(iPlayer, m_iTeam)
+	new Float:vWind[NpcWindState]
+	vWind[NpcWindUntil] = get_gametime() + WIND_BOOST_TARGET_TIME
+	vWind[NpcWindGravity] = bAlly ? 0.6 : 1.7
+	vWind[NpcWindSlow] = bAlly ? 0.45 : -0.45
+	set_entvar(iTarget, var_npcwind, vWind)
+	engfunc(EngFunc_EmitSound, iTarget, CHAN_STATIC, bAlly ? SOUND_WIND_BOOST_UP : SOUND_WIND_BOOST_DOWN, 1.0, ATTN_NORM, 0, PITCH_NORM)
+	kc_player_set_abil1_charge(iPlayer, -1.0)
+	return PLUGIN_HANDLED
+}
+
 public efk_ability(iPlayer, iTarget)
 {
 	remove_task(iTarget + TASK_WIND_BOOST)
@@ -394,7 +426,11 @@ bool:check_wind_impact(iEnt, iOther)
 			if (get_entvar(iOther, var_team) != get_entvar(iEnt, var_team))
 				return true
 		}
-		case IMPULSE_MINION, IMPULSE_BUG:
+		case IMPULSE_MINION:
+		{
+			return bool:(wind_minion(iOther) && get_entvar(iOther, var_skin) + 1 != get_entvar(iEnt, var_team))
+		}
+		case IMPULSE_BUG:
 		{
 			if (get_entvar(iOther, var_skin) != get_entvar(iEnt, var_skin) % 3)
 				return true
@@ -542,6 +578,12 @@ tornado_touch(iTornado, iOther)
 	if (fTornadoDistance > TORNADO_RADIUS)
 		return
 
+	if (fTornadoDistance < 0.001)
+	{
+		vDirection[0] = 1.0
+		vDirection[1] = 0.0
+		fTornadoDistance = 1.0
+	}
 	fVecLen = 1.0 / fTornadoDistance
 	vDirection[0] *= fVecLen
 	vDirection[1] *= fVecLen
@@ -602,6 +644,16 @@ tornado_touch(iTornado, iOther)
 		set_entvar(iTornado, var_velocity, vTornadoVelocity)
 
 		kc_player_set_override_attacker(iOther, iTornadoOwner, 4.0)
+	}
+	else if (wind_minion(iOther))
+	{
+		new Float:vWind[NpcWindState]
+		get_entvar(iOther, var_npcwind, vWind)
+		if (vWind[NpcWindUntil] > get_gametime() && vWind[NpcWindSlow] > 0.0)
+			return
+
+		ExecuteHamB(Ham_TakeDamage, iOther, iTornado, get_entvar(iTornado, var_owner), 0.15, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+		set_entvar(iOther, var_flags, get_entvar(iOther, var_flags) & ~FL_ONGROUND)
 	}
 
 	set_entvar(iOther, var_velocity, vVelocity)
@@ -713,7 +765,7 @@ public windwave_touch(iWaveEnt, iOther)
 
 	get_entvar(iWaveEnt, var_origin, vWaveOrigin)
 
-	if (kc_player_in_reflection(iOther))
+	if (is_entity_player(iOther) && kc_player_in_reflection(iOther))
 	{
 		set_entvar(iWaveEnt, var_iuser1, iOther)
 		set_entvar(iWaveEnt, var_team, get_member(iOther, m_iTeam))
@@ -759,6 +811,11 @@ public windwave_touch(iWaveEnt, iOther)
 	vRight[2] = 1.0
 	xs_vec_mul_scalar(vRight, WIND_WAVE_FORCE, vVelocity)
 
+	if (wind_minion(iOther))
+	{
+		ExecuteHamB(Ham_TakeDamage, iOther, iWaveEnt, iWaveOwner, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+		set_entvar(iOther, var_flags, get_entvar(iOther, var_flags) & ~FL_ONGROUND)
+	}
 	set_entvar(iOther, var_velocity, vVelocity)
 
 	if (iOther <= MaxClients)

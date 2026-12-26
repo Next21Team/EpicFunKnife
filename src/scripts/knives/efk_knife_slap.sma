@@ -482,13 +482,32 @@ public efk_ability(iPlayer)
 			{
 				get_entvar(iTarget, var_origin, vTargetOrigin)
 
+				new bool:bMinion = get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+				if (bMinion)
+				{
+					if (get_entvar(iTarget, var_solid) == SOLID_NOT || get_entvar(iTarget, var_npccapture) > 0 || (get_entvar(iTarget, var_flags) & FL_KILLME))
+						continue
+					ExecuteHamB(Ham_TakeDamage, iTarget, iPlayer, iPlayer, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+					set_entvar(iTarget, var_flags, get_entvar(iTarget, var_flags) & ~FL_ONGROUND)
+				}
+
 				fDistance = get_distance_f(vOrigin, vTargetOrigin)
 				fNewSpeed = SLAP_PUSH_FORCE * (1.0 - (fDistance / fRadius))
 				get_speed_vector(vOrigin, vTargetOrigin, fNewSpeed, vVelocity)
 				vVelocity[2] = 400.0
 				set_entvar(iTarget, var_velocity, vVelocity)
 
-				ExecuteHamB(Ham_TakeDamage, iTarget, 0, iTarget, bIsCrit ? 500.0 : 50.0, DMG_ENERGYBEAM | DMG_ALWAYSGIB)
+				if (bMinion)
+				{
+					if (bIsCrit)
+					{
+						engfunc(EngFunc_EmitSound, iPlayer, CHAN_AUTO, SOUNDS_CRIT[random(sizeof SOUNDS_CRIT)], 1.0, ATTN_NORM, 0, PITCH_NORM)
+						send_msg_TE_LAVASPLASH(vTargetOrigin)
+					}
+					ExecuteHamB(Ham_TakeDamage, iTarget, iPlayer, iPlayer, bIsCrit ? 2000.0 : float(random_num(SLAP_DAMAGE_MIN, SLAP_DAMAGE_MAX)), DMG_ENERGYBEAM | DMG_ALWAYSGIB)
+				}
+				else
+					ExecuteHamB(Ham_TakeDamage, iTarget, 0, iTarget, bIsCrit ? 500.0 : 50.0, DMG_ENERGYBEAM | DMG_ALWAYSGIB)
 			}
 		}
 	}
@@ -532,6 +551,7 @@ public efk_ability2(iPlayer)
 
 	engfunc(EngFunc_EmitSound, iSphereEnt, CHAN_AUTO, SOUND_SPHERE, 1.0, ATTN_NORM, 0, PITCH_NORM)
 
+	new bool:bDischarged[MAX_PLAYERS + 1]
 	new iTarget = NULLENT, iTargetOwner, iTargetImpulse
 	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vOrigin, DISENERGY_RADIUS)))
 	{
@@ -541,13 +561,24 @@ public efk_ability2(iPlayer)
 		if (is_entity_player(iTarget))
 		{
 			if (is_user_alive(iTarget) && iTeam != get_member(iTarget, m_iTeam) && get_entvar(iTarget, var_solid))
+			{
 				kc_player_disenergy(iTarget)
+				bDischarged[iTarget] = true
+			}
 		}
 		else
 		{
 			iTargetImpulse = get_entvar(iTarget, var_impulse)
 			switch (iTargetImpulse)
 			{
+				case IMPULSE_MINION:
+				{
+					iTargetOwner = get_entvar(iTarget, var_npcowner)
+					if (is_entity_player(iTargetOwner) && !bDischarged[iTargetOwner]
+						&& get_entvar(iTarget, var_skin) + 1 != iTeam && get_entvar(iTarget, var_solid) != SOLID_NOT
+						&& !(get_entvar(iTarget, var_flags) & FL_KILLME))
+						ExecuteHamB(Ham_TakeDamage, iTarget, iSphereEnt, iPlayer, 0.0, DMG_NPC_DISENERGY)
+				}
 				case IMPULSE_ICICLE, IMPULSE_MINION_SPIT, IMPULSE_ACIDB, IMPULSE_EMBODIMENT:
 				{
 					iTargetOwner = get_entvar(iTarget, var_owner)
