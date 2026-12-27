@@ -2883,7 +2883,9 @@ necro_start_laser_indicate(iPlayer)
 	if (!iHeavy || !is_entity(iHeavy) || (get_entvar(iHeavy, var_flags) & FL_KILLME))
 		return
 
-	necro_trace_aim_point(iPlayer, iHeavy, Player[iPlayer][PlrLaserLockedEnd])
+	new Float:vAimEnd[3]
+	necro_trace_aim_point(iPlayer, iHeavy, vAimEnd)
+	xs_vec_copy(vAimEnd, Player[iPlayer][PlrLaserLockedEnd])
 	Player[iPlayer][PlrLaserIndicateEndAt] = get_gametime() + LASER_INDICATE_TIME
 
 	set_entvar(iHeavy, var_rendermode, kRenderNormal)
