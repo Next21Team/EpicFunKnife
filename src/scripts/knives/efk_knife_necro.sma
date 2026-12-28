@@ -46,6 +46,11 @@ new const PLUGIN[] = "EFK: Necro Knife"
 #define MINION_FOLLOW_RADIUS	600.0
 #define MINION_TARGET_RADIUS	800.0
 #define MINION_RECALL_DISTANCE	500.0
+#define VIEW_SEQ_SLASH1 1
+#define VIEW_SEQ_SLASH2 2
+#define VIEW_SEQ_MIDSLASH1 6
+#define VIEW_SEQ_MIDSLASH2 7
+#define VIEW_SEQ_COMMAND	8
 #define MINION_MOVE_COMMAND_RANGE	500.0
 #define MINION_FORMATION_LEASH	150.0
 #define MINION_FORMATION_OWNER_SLACK	60.0
@@ -279,7 +284,7 @@ new const SOUNDS_ZERGLING_MOVE[][] =
 }
 
 new const Float:ZERGLING_MOVE_VOICE_DELAY[] = {0.62, 0.56, 0.6}
-new const Float:ULTRALISK_MOVE_VOICE_DELAY[] = {1.65, 1.65, 1.65}
+#define ULTRALISK_MOVE_VOICE_DELAY 0.3
 
 new const SOUNDS_ZERGLING_HIT[][] =
 {
@@ -323,12 +328,7 @@ new const SOUNDS_ULTRALISK_HIT[][] =
 	"next21_efk/ultralisk/ultralisk_attackimpactmelee3.wav"
 }
 
-new const SOUNDS_ULTRALISK_MOVE[][] =
-{
-	"next21_efk/ultralisk/ultralisk_movement_00.wav",
-	"next21_efk/ultralisk/ultralisk_movement_01.wav",
-	"next21_efk/ultralisk/ultralisk_movement_02.wav"
-}
+new const SOUND_ULTRALISK_MOVE[] = "next21_efk/ultralisk/ultralisk_movement_new.wav"
 
 new const SOUNDS_ULTRALISK_READY[][] =
 {
@@ -448,6 +448,8 @@ enum _:PlayerData
 	Float:PlrChargeLastTick,
 	Float:PlrModeJumpStart,
 	bool:PlrModeJumpContact,
+	bool:PlrCommandHeld,
+	PlrPendingSlash,
 	bool:PlrModeChangeOrdered,
 	bool:PlrHydraForm,
 	bool:PlrModeChangeHydra,
@@ -501,7 +503,7 @@ public plugin_precache()
 	necro_precache_sounds(SOUNDS_ULTRALISK_ATTACK, sizeof SOUNDS_ULTRALISK_ATTACK)
 	necro_precache_sounds(SOUNDS_ULTRALISK_DEATH, sizeof SOUNDS_ULTRALISK_DEATH)
 	necro_precache_sounds(SOUNDS_ULTRALISK_HIT, sizeof SOUNDS_ULTRALISK_HIT)
-	necro_precache_sounds(SOUNDS_ULTRALISK_MOVE, sizeof SOUNDS_ULTRALISK_MOVE)
+	precache_sound(SOUND_ULTRALISK_MOVE)
 	necro_precache_sounds(SOUNDS_ULTRALISK_READY, sizeof SOUNDS_ULTRALISK_READY)
 	necro_precache_sounds(SOUNDS_ULTRALISK_BURROW, sizeof SOUNDS_ULTRALISK_BURROW)
 	precache_sound(SOUND_ULTRALISK_RAGE)
@@ -560,6 +562,8 @@ new bool:g_bWaterKnife[MAX_PLAYERS + 1], bool:g_bFlashKnife[MAX_PLAYERS + 1]
 new Float:g_fMoveBlockUntil[MAX_ENTITIES_NUM + 1]
 new Float:g_fMinionTelekinesisGlowUntil[MAX_ENTITIES_NUM + 1]
 new g_iMinionBlindEffect[MAX_ENTITIES_NUM + 1]
+new Float:g_fGroundSampleTime[MAX_ENTITIES_NUM + 1]
+new Float:g_vMinionGroundNormal[MAX_ENTITIES_NUM + 1][3], Float:g_fMinionFloorGap[MAX_ENTITIES_NUM + 1]
 
 public plugin_init()
 {
@@ -592,6 +596,11 @@ public plugin_init()
 	RegisterHookChain(RG_CBasePlayer_Spawn, "RG_CBasePlayer_Spawn_Post", true)
 	RegisterHookChain(RG_CBasePlayer_ImpulseCommands, "RG_CBasePlayer_ImpulseCommands_Pre", false)
 	RegisterHookChain(RG_CBasePlayer_PostThink, "RG_CBasePlayer_PostThink_Pre", false)
+	RegisterHam(Ham_Weapon_PrimaryAttack, "weapon_knife", "necro_PrimaryAttack_Pre")
+	RegisterHam(Ham_Weapon_PrimaryAttack, "weapon_knife", "necro_PrimaryAttack_Post", true)
+	RegisterHookChain(RG_CBasePlayerWeapon_SendWeaponAnim, "necro_SendWeaponAnim_Pre")
+	register_forward(FM_EmitSound, "necro_EmitSound")
+	register_forward(FM_UpdateClientData, "necro_UpdateClientData_Post", true)
 	register_forward(FM_TraceLine, "necro_burrow_trace_pre")
 	register_forward(FM_TraceLine, "necro_burrow_trace_post", true)
 	register_forward(FM_AddToFullPack, "necro_AddToFullPack_Pre")
@@ -607,6 +616,8 @@ public plugin_init()
 
 public client_putinserver(iPlayer)
 {
+	Player[iPlayer][PlrPendingSlash] = 0
+	Player[iPlayer][PlrCommandHeld] = false
 	Player[iPlayer][PlrIsAlive] = false
 	Player[iPlayer][PlrTeam] = 0
 	Player[iPlayer][PlrKnife] = -1
@@ -704,6 +715,7 @@ public RG_CSGameRules_CleanUpMap_Post()
 
 public RG_CBasePlayer_Spawn_Post(iPlayer)
 {
+	Player[iPlayer][PlrCommandHeld] = false
 	if (!is_user_alive(iPlayer))
 		return HC_CONTINUE
 
@@ -733,6 +745,81 @@ public RG_CBasePlayer_ImpulseCommands_Pre(iPlayer)
 	return HC_CONTINUE
 }
 
+public necro_PrimaryAttack_Pre(iWeapon)
+{
+	new iPlayer = get_member(iWeapon, m_pPlayer)
+	if (is_entity_player(iPlayer) && Player[iPlayer][PlrKnife] == g_iKnifeId)
+		Player[iPlayer][PlrPendingSlash] = -1
+	return HAM_IGNORED
+}
+
+public necro_SendWeaponAnim_Pre(iWeapon, iAnim, iSkipLocal)
+{
+	if (get_member(iWeapon, m_iId) != WEAPON_KNIFE)
+		return HC_CONTINUE
+
+	new iPlayer = get_member(iWeapon, m_pPlayer)
+	if (!is_entity_player(iPlayer) || Player[iPlayer][PlrKnife] != g_iKnifeId)
+		return HC_CONTINUE
+
+	// Both outcomes start with midslash. Wait for Swing to resolve before sending it.
+	if (Player[iPlayer][PlrPendingSlash] == -1 && (iAnim == VIEW_SEQ_MIDSLASH1 || iAnim == VIEW_SEQ_MIDSLASH2))
+	{
+		Player[iPlayer][PlrPendingSlash] = iAnim
+		return HC_SUPERCEDE
+	}
+
+	// UpdateClientData disables stock knife prediction for Necro.
+	if (iSkipLocal)
+		SetHookChainArg(3, ATYPE_INTEGER, 0)
+	return HC_CONTINUE
+}
+
+public necro_EmitSound(iPlayer, iChannel, const szSample[])
+{
+	if (iChannel != CHAN_WEAPON || !is_entity_player(iPlayer) || Player[iPlayer][PlrPendingSlash] <= 0)
+		return FMRES_IGNORED
+
+	if (equal(szSample, "weapons/knife_slash1.wav") || equal(szSample, "weapons/knife_slash2.wav"))
+	{
+		switch (Player[iPlayer][PlrPendingSlash])
+		{
+			case VIEW_SEQ_MIDSLASH1: Player[iPlayer][PlrPendingSlash] = VIEW_SEQ_SLASH1
+			case VIEW_SEQ_MIDSLASH2: Player[iPlayer][PlrPendingSlash] = VIEW_SEQ_SLASH2
+		}
+	}
+	return FMRES_IGNORED
+}
+
+public necro_PrimaryAttack_Post(iWeapon)
+{
+	if (is_nullent(iWeapon))
+		return HAM_IGNORED
+
+	new iPlayer = get_member(iWeapon, m_pPlayer)
+	if (!is_entity_player(iPlayer))
+		return HAM_IGNORED
+
+	new iAnim = Player[iPlayer][PlrPendingSlash]
+	Player[iPlayer][PlrPendingSlash] = 0
+	if (GetHamReturnStatus() != HAM_SUPERCEDE && iAnim > 0 && Player[iPlayer][PlrKnife] == g_iKnifeId)
+		rg_weapon_send_animation(iWeapon, iAnim, 0)
+	return HAM_IGNORED
+}
+
+// Simultaneous E/R + attack is predicted before the first button update reaches the server.
+public necro_UpdateClientData_Post(iPlayer, iSendWeapons, iCD)
+{
+	if (Player[iPlayer][PlrKnife] != g_iKnifeId || !Player[iPlayer][PlrIsAlive])
+		return FMRES_IGNORED
+
+	if (get_cd(iCD, CD_ID) != CSW_KNIFE)
+		return FMRES_IGNORED
+
+	set_cd(iCD, CD_ID, 0)
+	return FMRES_HANDLED
+}
+
 public RG_CBasePlayer_PostThink_Pre(iPlayer)
 {
 	if (!Player[iPlayer][PlrIsAlive])
@@ -750,11 +837,16 @@ public RG_CBasePlayer_PostThink_Pre(iPlayer)
 	new iPressed = iButtons & ~iLastButtons[iPlayer]
 	new iReleased = ~iButtons & iLastButtons[iPlayer]
 	iLastButtons[iPlayer] = iButtons
+	if (!(iButtons & IN_ATTACK))
+		Player[iPlayer][PlrCommandHeld] = false
+
 	if (bDarkness)
 	{
+		Player[iPlayer][PlrCommandHeld] = false
 		arrayset(bKeyUsed[iPlayer], true, MAX_MINION_SLOTS)
 		return HC_CONTINUE
 	}
+	new bool:bPlayCommand
 	static const iSlotKeys[MAX_MINION_SLOTS] = {IN_USE, IN_RELOAD}
 
 	for (new iSlot; iSlot < MAX_MINION_SLOTS; iSlot++)
@@ -788,12 +880,29 @@ public RG_CBasePlayer_PostThink_Pre(iPlayer)
 		if (bLmb)
 		{
 			bKeyUsed[iPlayer][iSlot] = true
-			necro_command_target(iPlayer, iMinionSlot, iSlot)
+			if (necro_command_target(iPlayer, iMinionSlot, iSlot) || !Player[iPlayer][PlrMinionEnt][iMinionSlot])
+				bPlayCommand = true
 		}
 		else if (bRmb)
 		{
 			bKeyUsed[iPlayer][iSlot] = true
 			necro_use_ultimate(iPlayer, iMinionSlot, iSlot)
+		}
+	}
+
+	if (Player[iPlayer][PlrCommandHeld] || ((iButtons & IN_ATTACK) && (iButtons & (IN_USE | IN_RELOAD))))
+	{
+		new iWeapon = get_member(iPlayer, m_pActiveItem)
+		if (!is_nullent(iWeapon) && get_member(iWeapon, m_iId) == WEAPON_KNIFE)
+		{
+			// Consume the entire click before ItemPostFrame can start a slash.
+			set_entvar(iPlayer, var_button, iButtons & ~IN_ATTACK)
+			if (bPlayCommand && !Player[iPlayer][PlrCommandHeld])
+			{
+				set_member(iWeapon, m_Weapon_flTimeWeaponIdle, floatmax(Float:get_member(iWeapon, m_Weapon_flTimeWeaponIdle), 1.0))
+				kc_player_set_view_anim(iPlayer, VIEW_SEQ_COMMAND)
+			}
+			Player[iPlayer][PlrCommandHeld] = true
 		}
 	}
 
@@ -1291,6 +1400,7 @@ necro_zergling_dash(iPlayer, iSlot)
 	set_entvar(iMinion, var_npctarget, 0)
 	set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
 	Player[iPlayer][PlrMoveWindupTarget][iSlot] = 0
+	g_vMinionGroundNormal[iMinion][2] = 0.0
 	Player[iPlayer][PlrMinionJumpUntil][iSlot] = fGameTime + ZERGLING_JUMP_MAX_TIME
 	Player[iPlayer][PlrMinionCharge][iSlot] = 0.0
 
@@ -1361,10 +1471,10 @@ public necro_zergling_touch(iMinion, iOther)
 	necro_hold_position(iOwner, iSlot, vOrigin)
 }
 
-necro_command_target(iPlayer, iSlot, iKey)
+bool:necro_command_target(iPlayer, iSlot, iKey)
 {
 	if (g_bUltraBurrowed[Player[iPlayer][PlrMinionEnt][iSlot]] || necro_heavy_transition(Player[iPlayer][PlrMinionEnt][iSlot]))
-		return
+		return false
 
 	new Float:vAimOrigin[3], Float:vPlayerOrigin[3]
 	new iAimEnt = rg_get_aim_origin(iPlayer, vAimOrigin)
@@ -1379,26 +1489,26 @@ necro_command_target(iPlayer, iSlot, iKey)
 	new bool:bShoot = bool:(iKey == 1 && Player[iPlayer][PlrForm] == FORM_HEAVY && Player[iPlayer][PlrHydraForm])
 	new Float:fShootRange = HYDRA_SPIT_RANGE
 	if (bShoot && (!bTargetable || fAimDistance > fShootRange))
-		return
+		return false
 
 	if (bTargetable)
 	{
 		if (fAimDistance > (bShoot ? fShootRange : MINION_TARGET_RADIUS))
-			return
+			return false
 		Player[iPlayer][PlrNpcAction][iSlot] = bShoot ? NPC_ACTION_SHOOT : NPC_ACTION_TARGET
 		Player[iPlayer][PlrNpcActionTarget][iSlot] = iAimEnt
 	}
 	else
 	{
 		if (bShoot)
-			return
+			return false
 
 		if (fAimDistance > MINION_MOVE_COMMAND_RANGE)
-			return
+			return false
 
 		new iBlocked = Player[iPlayer][PlrMinionEnt][iSlot]
 		if (iBlocked && g_fMoveBlockUntil[iBlocked] > get_gametime())
-			return
+			return false
 
 		Player[iPlayer][PlrNpcAction][iSlot] = NPC_ACTION_MOVE
 		Player[iPlayer][PlrNpcActionTarget][iSlot] = 0
@@ -1417,7 +1527,9 @@ necro_command_target(iPlayer, iSlot, iKey)
 			necro_voice_attack(iMinion)
 		else
 			necro_voice_yes(iMinion)
+		return true
 	}
+	return false
 }
 
 public fw_PlayerKilled(iVictim, iAttacker)
@@ -1705,6 +1817,61 @@ minion_update_lifebar(iOwner, iSlot)
 	set_entvar(iBar, var_frame, floatclamp(fHealth * 100.0 / fMaxHealth, 0.0, 99.0))
 }
 
+necro_slope_angles(const Float:vNormal[3], Float:vAngles[3])
+{
+	new Float:fCos = floatcos(vAngles[1], degrees), Float:fSin = floatsin(vAngles[1], degrees)
+	new Float:fForward = vNormal[0] * fCos + vNormal[1] * fSin
+	new Float:fRight = vNormal[0] * fSin - vNormal[1] * fCos
+	vAngles[0] = floatatan2(-fForward, vNormal[2], degrees)
+	vAngles[2] = floatasin(floatclamp(fRight, -1.0, 1.0), degrees)
+}
+
+necro_update_ground(iMinion)
+{
+	new bool:bOnSlope = bool:(g_vMinionGroundNormal[iMinion][2] > 0.0)
+	g_vMinionGroundNormal[iMinion][2] = 0.0
+	if (g_bMinionClimb[iMinion] || g_bUltraHidden[iMinion])
+		return
+
+	new Float:vNormal[3], Float:fGap
+	if (!necro_probe_slope(iMinion, vNormal, fGap, bOnSlope ? 18.0 : 2.0))
+		return
+
+	// PUSHSTEP may enter a ramp without FL_ONGROUND. Reject motion away from the floor.
+	if (!bOnSlope && !(get_entvar(iMinion, var_flags) & FL_ONGROUND))
+	{
+		new Float:vVelocity[3]
+		get_entvar(iMinion, var_velocity, vVelocity)
+		if (xs_vec_dot(vVelocity, vNormal) > 40.0)
+			return
+	}
+
+	xs_vec_copy(vNormal, g_vMinionGroundNormal[iMinion])
+	g_fMinionFloorGap[iMinion] = fGap
+}
+
+bool:necro_probe_slope(iMinion, Float:vNormal[3], &Float:fGap, Float:fTolerance)
+{
+	new Float:vStart[3], Float:vFloor[3], Float:fFraction
+	get_entvar(iMinion, var_origin, vStart)
+	xs_vec_copy(vStart, vFloor)
+	vStart[2] += 4.0
+	vFloor[2] -= 50.0
+	engfunc(EngFunc_TraceLine, vStart, vFloor, IGNORE_MONSTERS, iMinion, g_trRender)
+	get_tr2(g_trRender, TR_flFraction, fFraction)
+	get_tr2(g_trRender, TR_vecPlaneNormal, vNormal)
+	if (get_tr2(g_trRender, TR_StartSolid) || fFraction >= 1.0 || vNormal[2] < 0.7 || vNormal[2] >= 0.99999)
+		return false
+
+	// A box rests on its uphill edge. Ignore lower surfaces beyond a ledge.
+	get_tr2(g_trRender, TR_vecEndPos, vFloor)
+	fGap = vStart[2] - 4.0 - vFloor[2]
+	new Float:vMaxs[3]
+	get_entvar(iMinion, var_maxs, vMaxs)
+	new Float:fMaxGap = vMaxs[0] * (floatabs(vNormal[0]) + floatabs(vNormal[1])) / vNormal[2]
+	return bool:(fGap >= -1.0 && fGap <= fMaxGap + fTolerance)
+}
+
 minion_create_lifebar(iOwner, iSlot, iMinion)
 {
 	new iBar = rg_create_entity(SZ_ENV_SPRITE)
@@ -1792,18 +1959,28 @@ public necro_AddToFullPack(es_state, e, ent, host, hostflags, player)
 			set_es(es_state, ES_Skin, vVariant[0] > 0.5 ? 1 : 0)
 		}
 
+		// Physics may move the hull after Think. Sample again once for all viewers.
+		new Float:fTime = get_gametime()
+		if (g_fGroundSampleTime[ent] != fTime)
+		{
+			necro_update_ground(ent)
+			g_fGroundSampleTime[ent] = fTime
+		}
 		if (g_bMinionClimb[ent])
 		{
-			new Float:vRenderOrigin[3], Float:vShift[3], Float:vProbeStart[3], Float:vProbeEnd[3], Float:fFraction
+			new Float:vRenderOrigin[3]
 			get_es(es_state, ES_Origin, vRenderOrigin)
-			get_entvar(ent, var_origin, vProbeStart)
-			vProbeStart[2] += 4.0
-			xs_vec_mul_scalar(g_vClimbDir[ent], necro_wall_reach(ent), vProbeEnd)
-			xs_vec_add(vProbeStart, vProbeEnd, vProbeEnd)
-			engfunc(EngFunc_TraceLine, vProbeStart, vProbeEnd, IGNORE_MONSTERS, ent, g_trRender)
-			get_tr2(g_trRender, TR_flFraction, fFraction)
-			xs_vec_mul_scalar(g_vClimbDir[ent], floatclamp(fFraction * necro_wall_reach(ent) - CLIMB_MODEL_MARGIN, 0.0, CLIMB_MODEL_SHIFT), vShift)
-			xs_vec_add(vRenderOrigin, vShift, vRenderOrigin)
+			necro_climb_render_origin(ent, vRenderOrigin)
+			set_es(es_state, ES_Origin, vRenderOrigin)
+		}
+		else if (g_vMinionGroundNormal[ent][2] > 0.0 && !g_bUltraHidden[ent])
+		{
+			new Float:vAngles[3], Float:vRenderOrigin[3]
+			get_es(es_state, ES_Angles, vAngles)
+			necro_slope_angles(g_vMinionGroundNormal[ent], vAngles)
+			get_es(es_state, ES_Origin, vRenderOrigin)
+			vRenderOrigin[2] -= g_fMinionFloorGap[ent]
+			set_es(es_state, ES_Angles, vAngles)
 			set_es(es_state, ES_Origin, vRenderOrigin)
 		}
 
@@ -2103,6 +2280,7 @@ necro_mode_jump_tick(iOwner, Float:fGameTime)
 		Player[iOwner][PlrMinionJumpUntil][i] = 0.0
 		Player[iOwner][PlrMoveWindupTarget][i] = 0
 		set_entvar(iLing, var_npctarget, 0)
+		g_vMinionGroundNormal[iLing][2] = 0.0
 		set_entvar(iLing, var_flags, get_entvar(iLing, var_flags) & ~FL_ONGROUND)
 		set_entvar(iLing, var_velocity, vVelocity)
 		set_entvar(iLing, var_nextthink, fGameTime + MODE_JUMP_TIME + 0.05)
@@ -2132,6 +2310,8 @@ bool:necro_finish_mode_change(iOwner, iZerglingA, iZerglingB)
 
 	set_entvar(iZerglingA, var_solid, SOLID_NOT)
 	set_entvar(iZerglingB, var_solid, SOLID_NOT)
+	new Float:vContact[3]
+	xs_vec_copy(vOrigin, vContact)
 	new iHeavy = create_heavy(vOrigin, vAngles, fHealth, iOwner, bHydra, iZerglingA, iZerglingB)
 	if (is_nullent(iHeavy))
 	{
@@ -2157,6 +2337,7 @@ bool:necro_finish_mode_change(iOwner, iZerglingA, iZerglingB)
 
 	Player[iOwner][PlrMinionEnt][MINION_SLOT_HEAVY] = iHeavy
 	minion_create_lifebar(iOwner, MINION_SLOT_HEAVY, iHeavy)
+	necro_ling_transition_effects(vContact)
 
 	Player[iOwner][PlrLastFormSwitch] = get_gametime()
 	necro_reset_npc_actions(iOwner)
@@ -2377,6 +2558,7 @@ bool:necro_set_zerglings_mode(iOwner)
 		}
 	}
 
+	necro_ling_transition_effects(vOrigin)
 	minion_remove_lifebar(iOwner, MINION_SLOT_HEAVY)
 	necro_minion_remove_iceblock(iHeavy, false)
 	set_entvar(iHeavy, var_solid, SOLID_NOT)
@@ -2721,6 +2903,7 @@ necro_cache_viewer_knife(iPlayer, iKnifeId)
 
 public efk_change_knife_core_post(iPlayer, iKnifeId)
 {
+	Player[iPlayer][PlrCommandHeld] = false
 	if (Player[iPlayer][PlrKnife] == g_iKnifeId)
 	{
 		necro_reset_form(iPlayer)
@@ -3908,13 +4091,55 @@ necro_minion_think(iMinion, bool:bHeavy)
 	necro_move_to_destination(iMinion, bHeavy, vOrigin, vDestination, fGameTime, bFollowing, bReturning)
 }
 
+bool:necro_walk_on_slope(iMinion, const Float:vOrigin[3], const Float:vDestination[3])
+{
+	new Float:vNormal[3], Float:fGap
+	if (g_bMinionClimb[iMinion])
+	{
+		if (!necro_probe_slope(iMinion, vNormal, fGap, 2.0))
+			return false
+	}
+	else
+	{
+		necro_update_ground(iMinion)
+		if (g_vMinionGroundNormal[iMinion][2] <= 0.0)
+			return false
+		xs_vec_copy(g_vMinionGroundNormal[iMinion], vNormal)
+	}
+
+	// Allow a climb to a higher wall mark or a target behind the wall.
+	new Float:vDelta[3], Float:vStart[3], Float:vEnd[3], Float:fFraction
+	xs_vec_sub(vDestination, vOrigin, vDelta)
+	if (vDelta[2] > CLIMB_MARK_MIN_RISE && xs_vec_dot(vDelta, vNormal) > CLIMB_MARK_MIN_RISE)
+		return false
+
+	xs_vec_copy(vOrigin, vStart)
+	xs_vec_copy(vDestination, vEnd)
+	vStart[2] += 4.0
+	vEnd[2] += 4.0
+	engfunc(EngFunc_TraceLine, vStart, vEnd, IGNORE_MONSTERS, iMinion, 0)
+	get_tr2(0, TR_flFraction, fFraction)
+	if (fFraction < 1.0)
+		return false
+
+	if (g_bMinionClimb[iMinion])
+	{
+		necro_climb_end(iMinion)
+		set_entvar(iMinion, var_velocity, NULL_VECTOR)
+		xs_vec_copy(vNormal, g_vMinionGroundNormal[iMinion])
+		g_fMinionFloorGap[iMinion] = fGap
+	}
+	return true
+}
+
 bool:necro_move_to_destination(iMinion, bool:bHeavy, Float:vOrigin[3], Float:vDestination[3],
 	Float:fGameTime, bool:bFollowing, bool:bReturning, Float:fArrivalDistance=60.0)
 {
-	if (necro_climb_tick(iMinion, vDestination))
+	new bool:bWalkSlope = necro_walk_on_slope(iMinion, vOrigin, vDestination)
+	if (!bWalkSlope && necro_climb_tick(iMinion, vDestination))
 		return false
 
-	if (!g_bThinkHeld && necro_climb_try_down(iMinion, vOrigin, vDestination))
+	if (!bWalkSlope && !g_bThinkHeld && necro_climb_try_down(iMinion, vOrigin, vDestination))
 	{
 		set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
 		return false
@@ -3931,7 +4156,7 @@ bool:necro_move_to_destination(iMinion, bool:bHeavy, Float:vOrigin[3], Float:vDe
 
 	npc_TurnToTarget(iMinion, vOrigin, vDestination)
 
-	if (!g_bThinkHeld && necro_climb_try(iMinion, vOrigin, vDestination))
+	if (!bWalkSlope && !g_bThinkHeld && necro_climb_try(iMinion, vOrigin, vDestination))
 	{
 		set_entvar(iMinion, var_nextthink, fGameTime + 0.05)
 		return false
@@ -3945,6 +4170,25 @@ bool:necro_move_to_destination(iMinion, bool:bHeavy, Float:vOrigin[3], Float:vDe
 }
 
 new Float:g_fClimbEndAt[MAX_ENTITIES_NUM + 1]
+
+necro_climb_render_origin(iMinion, Float:vRenderOrigin[3])
+{
+	new Float:vStart[3], Float:vEnd[3], Float:vShift[3], Float:fFraction
+	new Float:fReach = necro_wall_reach(iMinion)
+	get_entvar(iMinion, var_origin, vStart)
+	vStart[2] += 4.0
+	xs_vec_mul_scalar(g_vClimbDir[iMinion], fReach, vEnd)
+	xs_vec_add(vStart, vEnd, vEnd)
+	engfunc(EngFunc_TraceLine, vStart, vEnd, IGNORE_MONSTERS, iMinion, g_trRender)
+	get_tr2(g_trRender, TR_flFraction, fFraction)
+
+	new Float:fShift = fFraction * fReach
+	if (get_entvar(iMinion, var_npctype) != 1 || fFraction >= 1.0)
+		fShift = floatclamp(fShift - CLIMB_MODEL_MARGIN, 0.0, CLIMB_MODEL_SHIFT)
+
+	xs_vec_mul_scalar(g_vClimbDir[iMinion], fShift, vShift)
+	xs_vec_add(vRenderOrigin, vShift, vRenderOrigin)
+}
 
 Float:necro_climb_gap(iMinion)
 {
@@ -5070,6 +5314,8 @@ necro_minion_reset_status(iMinion)
 	g_fMinionNextMoveVoice[iMinion] = 0.0
 	g_fMoveBlockUntil[iMinion] = 0.0
 	g_bMinionClimb[iMinion] = false
+	g_fGroundSampleTime[iMinion] = -1.0
+	g_vMinionGroundNormal[iMinion][2] = 0.0
 	g_bMinionRiderAttack[iMinion] = false
 	g_fMinionSidestepUntil[iMinion] = 0.0
 	g_fUltraRageUntil[iMinion] = 0.0
@@ -5151,9 +5397,8 @@ necro_voice_move(iMinion)
 
 	if (get_entvar(iMinion, var_npctype))
 	{
-		new iUltraSound = random(sizeof SOUNDS_ULTRALISK_MOVE)
-		g_fMinionNextMoveVoice[iMinion] = fGameTime + ULTRALISK_MOVE_VOICE_DELAY[iUltraSound]
-		engfunc(EngFunc_EmitSound, iMinion, CHAN_VOICE, SOUNDS_ULTRALISK_MOVE[iUltraSound], 1.0, ATTN_NORM, 0, PITCH_NORM)
+		g_fMinionNextMoveVoice[iMinion] = fGameTime + ULTRALISK_MOVE_VOICE_DELAY - 0.005
+		engfunc(EngFunc_EmitSound, iMinion, CHAN_AUTO, SOUND_ULTRALISK_MOVE, 1.0, ATTN_NORM, 0, PITCH_NORM)
 		return
 	}
 
@@ -5509,64 +5754,43 @@ npc_Move(ent, Float:fSpeed)
 	get_entvar(ent, var_velocity, vflVelocity)
 	get_entvar(ent, var_angles, vflAngles)
 
+	// Only redirect ground motion. Preserve jumps and external vertical impulses.
+	new Float:vSlope[3]
+	xs_vec_copy(g_vMinionGroundNormal[ent], vSlope)
+	new bool:bWalking = bool:(vSlope[2] > 0.0 && floatabs(xs_vec_dot(vflVelocity, vSlope)) < 60.0)
 	vflVelocity[0] = floatcos(vflAngles[1], degrees) * fSpeed
 	vflVelocity[1] = floatsin(vflAngles[1], degrees) * fSpeed
 
+	if (bWalking)
+		vflVelocity[2] = -(vflVelocity[0] * vSlope[0] + vflVelocity[1] * vSlope[1]) / vSlope[2]
+
 	new Float:fProbe = necro_probe_dist(ent)
 	new Float:fHopSpeed = necro_climb_limited(ent) ? 300.0 : 200.0
-	new Float:fKeepVz = vflVelocity[2]
 
-	static Float:vOrigin[3], Float:vflCheckPos[3]
+	new Float:vOrigin[3], Float:vCheck[3], Float:vNormal[3], Float:fFraction
 	get_entvar(ent, var_origin, vOrigin)
 	vOrigin[2] += 2.0
-	vflCheckPos[2] = vOrigin[2]
+	vCheck[2] = vOrigin[2]
 
-	vflCheckPos[0] = floatcos(vflAngles[1], degrees) * fProbe + vOrigin[0]
-	vflCheckPos[1] = floatsin(vflAngles[1], degrees) * fProbe + vOrigin[1]
-
-	static Float:flFract, tr
-
-	tr = create_tr2()
-	engfunc(EngFunc_TraceLine, vOrigin, vflCheckPos, IGNORE_MONSTERS, ent, tr)
-	get_tr2(tr, TR_flFraction, flFract)
-	free_tr2(tr)
-
-	if (flFract < 0.9)
+	static const Float:fOffsets[] = {0.0, -45.0, 45.0}
+	for (new i; i < sizeof fOffsets; i++)
 	{
-		vflVelocity[2] = fHopSpeed
-	}
-	else
-	{
-		// check Left
-		vflCheckPos[0] = floatcos(vflAngles[1] - 45.0, degrees) * fProbe + vOrigin[0]
-		vflCheckPos[1] = floatsin(vflAngles[1] - 45.0, degrees) * fProbe + vOrigin[1]
+		new Float:fYaw = vflAngles[1] + fOffsets[i]
+		vCheck[0] = vOrigin[0] + floatcos(fYaw, degrees) * fProbe
+		vCheck[1] = vOrigin[1] + floatsin(fYaw, degrees) * fProbe
+		engfunc(EngFunc_TraceLine, vOrigin, vCheck, IGNORE_MONSTERS, ent, g_trRender)
+		get_tr2(g_trRender, TR_flFraction, fFraction)
+		if (fFraction >= 0.9)
+			continue
 
-		tr = create_tr2()
-		engfunc(EngFunc_TraceLine, vOrigin, vflCheckPos, IGNORE_MONSTERS, ent, tr)
-		get_tr2(tr, TR_flFraction, flFract)
-		free_tr2(tr)
+		get_tr2(g_trRender, TR_vecPlaneNormal, vNormal)
+		if (vNormal[2] >= 0.7)
+			continue
 
-		if(flFract < 0.9)
-		{
+		if (!necro_climb_limited(ent) || !necro_wall_high(ent, vflAngles[1]))
 			vflVelocity[2] = fHopSpeed
-		}
-		else
-		{
-			// check Right
-			vflCheckPos[0] = floatcos(vflAngles[1] + 45.0, degrees) * fProbe + vOrigin[0]
-			vflCheckPos[1] = floatsin(vflAngles[1] + 45.0, degrees) * fProbe + vOrigin[1]
-
-			tr = create_tr2()
-			engfunc(EngFunc_TraceLine, vOrigin, vflCheckPos, IGNORE_MONSTERS, ent, tr)
-			get_tr2(tr, TR_flFraction, flFract)
-			free_tr2(tr)
-
-			if (flFract < 0.9)
-				vflVelocity[2] = fHopSpeed
-		}
+		break
 	}
-	if (vflVelocity[2] == fHopSpeed && necro_climb_limited(ent) && necro_wall_high(ent, vflAngles[1]))
-		vflVelocity[2] = fKeepVz
 
 	set_entvar(ent, var_velocity, vflVelocity)
 }
@@ -5736,6 +5960,12 @@ create_heavy(Float:vOrigin[3], Float:vAngles[3], Float:fHealth, iOwner, bool:bHy
 
 	drop_to_floor(iHeavyEnt)
 	return iHeavyEnt
+}
+
+necro_ling_transition_effects(const Float:vOrigin[3])
+{
+	engfunc(EngFunc_EmitAmbientSound, 0, vOrigin, SOUNDS_ZERGLING_DEATH[random(sizeof SOUNDS_ZERGLING_DEATH)], VOL_NORM, ATTN_NORM, 0, PITCH_NORM)
+	create_gore(vOrigin)
 }
 
 create_gore(const Float:vOrigin[3])
