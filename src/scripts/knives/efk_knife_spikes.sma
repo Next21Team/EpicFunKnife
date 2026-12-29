@@ -1030,7 +1030,7 @@ bool:check_floor_disnace(iEnt, Float:vStart[3], Float:fDist)
 	vEnd[2] = -fDist
 	xs_vec_add(vStart, vEnd, vEnd)
 
-	engfunc(EngFunc_TraceLine, vStart, vEnd, DONT_IGNORE_MONSTERS, iEnt, 0)
+	engfunc(EngFunc_TraceLine, vStart, vEnd, IGNORE_MONSTERS, iEnt, 0)
 	get_tr2(0, TR_flFraction, fFraction)
 
 	return fFraction == 1.0
