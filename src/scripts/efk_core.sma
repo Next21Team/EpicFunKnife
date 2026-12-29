@@ -8416,7 +8416,7 @@ public bool:_21kc_player_set_capture(plugin, num_params)
 
 	PlayerF[iPlayer][PlrCaptured] = fCaptureTime + get_gametime()
 	Player[iPlayer][PlrCaptureType] = iCaptureType
-	get_entvar(iPlayer, var_v_angle, PlayerF[iPlayer][PlrCaptureAngles])
+	get_entvar(iPlayer, var_angles, PlayerF[iPlayer][PlrCaptureAngles])
 
 	rg_set_user_footsteps(iPlayer, true)
 
