@@ -464,7 +464,7 @@ public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 
 	if (iFlags & DMG_BULLET)
 	{
-		if (check_back_hit(iVictim, iInflictor))
+		if (check_back_hit(iVictim, iInflictor, iAttacker))
 		{
 			SetHamParamFloat(4, floatmin(fDamage, SPINE_SPIKES_MAX_TAKEDAMAGE))
 			trigger_spikes_spine(iVictim, iAttacker, iInflictor, fDamage)
@@ -882,11 +882,14 @@ public efk_ability2(iPlayer)
 
 public efk_ability3(iPlayer)
 {
-	new Float:vAngles[3]
+	new Float:vAngles[3], Float:vViewAngles[3]
 	get_entvar(iPlayer, var_angles, vAngles)
+	get_entvar(iPlayer, var_v_angle, vViewAngles)
 
 	vAngles[1] += vAngles[1] >= 180.0 ? -180.0 : 180.0
+	vViewAngles[1] = vAngles[1]
 	set_entvar(iPlayer, var_angles, vAngles)
+	set_entvar(iPlayer, var_v_angle, vViewAngles)
 	set_entvar(iPlayer, var_fixangle, 1)
 
 	if (!(kc_player_get_bair(iPlayer) & FL_BAIR_NORMAL))
@@ -1132,12 +1135,12 @@ bool:check_floor_disnace(iEnt, Float:vStart[3], Float:fDist)
 	return fFraction == 1.0
 }
 
-bool:check_back_hit(iVictim, iInflictor)
+bool:check_back_hit(iVictim, iInflictor, iAttacker)
 {
 	new Float:vVicOrigin[3], Float:vInfOrigin[3], Float:vAngles[3],
 		Float:vForwardDirA[3], Float:vForwardDirB[3]
 
-	get_entvar(iVictim, var_v_angle, vAngles)
+	get_entvar(iVictim, var_angles, vAngles)
 	angle_vector(vAngles, ANGLEVECTOR_FORWARD, vForwardDirA)
 
 	get_entity_center(iVictim, vVicOrigin)
@@ -1148,7 +1151,20 @@ bool:check_back_hit(iVictim, iInflictor)
 	xs_vec_normalize(vForwardDirA, vForwardDirA)
 	xs_vec_normalize(vForwardDirB, vForwardDirB)
 
-	return xs_vec_dot(vForwardDirA, vForwardDirB) > 0.3
+	if (xs_vec_dot(vForwardDirA, vForwardDirB) > 0.3)
+		return true
+
+	if (iInflictor == iAttacker)
+	{
+		new Float:vAttackerAngles[3], Float:vVictimAngles[3]
+		get_entvar(iAttacker, var_v_angle, vAttackerAngles)
+		get_entvar(iVictim, var_angles, vVictimAngles)
+
+		if (check_back_stab(vAttackerAngles, vVictimAngles))
+			return true
+	}
+
+	return false
 }
 
 get_entity_center(iEnt, Float:vCenter[3])
