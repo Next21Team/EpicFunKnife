@@ -448,7 +448,7 @@ public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 
 	if (fDamage >= 1.0 && (iFlags & DMG_SLASH)
 		&& is_entity(iInflictor) && get_entvar(iInflictor, var_impulse) == IMPULSE_MINION
-		&& get_entvar(iInflictor, var_skin) + 1 != Player[iVictim][Team] && check_back_hit(iVictim, iInflictor))
+		&& get_entvar(iInflictor, var_skin) + 1 != Player[iVictim][Team] && check_back_hit(iVictim, iInflictor, iAttacker))
 	{
 		ExecuteHamB(Ham_TakeDamage, iInflictor, Player[iVictim][SpikesSpineEnt], iVictim, SPINE_SPIKES_DAMAGE, DMG_BULLET)
 		remove_spikes_spine(iVictim)
