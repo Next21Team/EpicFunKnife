@@ -175,6 +175,7 @@ public RG_CBasePlayer_Spawn_Post(iPlayer)
 	{
 		Player[iPlayer][PlrIsAlive] = true
 		Player[iPlayer][PlrMultiJumpNum] = 0
+		Player[iPlayer][PlrMultiJumpOnceInAir] = false
 		Player[iPlayer][PlrSprintPt] = 100
 
 		if (Player[iPlayer][PlrInSprint])
