@@ -152,7 +152,8 @@ enum _:AttackState
 	AD_ATTACKER,
 	AD_VICTIM,
 	bool:AD_WAS_HIT,
-	AD_VIEW_SEQ
+	AD_VIEW_SEQ,
+	AD_MINION_VICTIM
 }
 
 enum _:IcicleRangeMode
@@ -230,7 +231,9 @@ public plugin_init()
 	RegisterHam(Ham_Weapon_SecondaryAttack, "weapon_knife", "fw_SecondaryAttack_Pre")
 	RegisterHam(Ham_Weapon_SecondaryAttack, "weapon_knife", "fw_SecondaryAttack_Post", 1)
 	RegisterHam(Ham_TakeDamage, "player", "fw_PlayerDamage")
+	RegisterHam(Ham_TakeDamage, "env_explosion", "fw_MinionDamage", 1)
 	RegisterHookChain(RG_CBasePlayer_TraceAttack, "RG_CBasePlayer_TraceAttack_Pre")
+	RegisterHam(Ham_TraceAttack, "env_explosion", "fw_MinionTraceAttack")
 	RegisterHookChain(RG_CBasePlayerWeapon_SendWeaponAnim, "RG_CBasePlayerWeapon_SendWeaponAnim_Pre")
 
 	g_hcFrostClearMultiDamage = RegisterHookChain(RG_ClearMultiDamage, "RG_Frost_ClearMultiDamage_Post", true)
@@ -519,6 +522,22 @@ public RG_CBasePlayer_TraceAttack_Pre(iVictim, iAttacker, Float:fDamage, Float:v
 	return HC_CONTINUE
 }
 
+public fw_MinionTraceAttack(iVictim, iAttacker, Float:fDamage, Float:vDirection[3], iTraceId, iFlags)
+{
+	if (!is_entity_player(iAttacker) || g_eAttackState[AD_ATTACKER] != iAttacker)
+		return HAM_IGNORED
+
+	if (get_entvar(iVictim, var_impulse) != IMPULSE_MINION || (get_entvar(iVictim, var_flags) & FL_KILLME)
+		|| get_entvar(iVictim, var_npccapture) > 0 || get_entvar(iVictim, var_solid) == SOLID_NOT)
+		return HAM_IGNORED
+
+	if (get_entvar(iVictim, var_skin) + 1 == get_member(iAttacker, m_iTeam))
+		return HAM_IGNORED
+
+	g_eAttackState[AD_MINION_VICTIM] = iVictim
+	return HAM_IGNORED
+}
+
 public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 {
 	if (GetHamReturnStatus() == HAM_SUPERCEDE)
@@ -544,22 +563,41 @@ public fw_PlayerDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 	{
 		if (Player[iAttacker][Knife] == g_iKnifeId)
 		{
-			if(Player[iAttacker][AttackSpeed] <= 6)
-				Player[iAttacker][AttackSpeed]++
-			PlayerF[iAttacker][AttackSpeedTime] = get_gametime() + 3.0
-
-			PlayerF[iAttacker][DamageCounter] += fDamage
-			if (PlayerF[iAttacker][DamageCounter] >= ICICLE_AMMO_ADD_DMG)
-			{
-				try_increase_icicles_ammo(iAttacker)
-				PlayerF[iAttacker][DamageCounter] = 0.0
-				Player[iAttacker][GotIcicleForDmg] = true
-			}
-			else Player[iAttacker][GotIcicleForDmg] = false
+			frost_track_hit(iAttacker, fDamage)
 		}
 	}
 
 	return HAM_IGNORED
+}
+
+public fw_MinionDamage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
+{
+	if (fDamage <= 0.0 || !is_entity_player(iAttacker)
+		|| Player[iAttacker][Knife] != g_iKnifeId || get_user_weapon(iAttacker) != CSW_KNIFE)
+		return HAM_IGNORED
+
+	if (!(iFlags & DMG_BULLET) || iAttacker != iInflictor || get_entvar(iVictim, var_impulse) != IMPULSE_MINION
+		|| get_entvar(iVictim, var_skin) + 1 == get_member(iAttacker, m_iTeam)
+		|| (GetHamReturnStatus() == HAM_SUPERCEDE && !(get_entvar(iVictim, var_flags) & FL_KILLME)))
+		return HAM_IGNORED
+
+	frost_track_hit(iAttacker, fDamage)
+	return HAM_IGNORED
+}
+
+frost_track_hit(iAttacker, Float:fDamage)
+{
+	if (Player[iAttacker][AttackSpeed] <= 6)
+		Player[iAttacker][AttackSpeed]++
+	PlayerF[iAttacker][AttackSpeedTime] = get_gametime() + 3.0
+
+	PlayerF[iAttacker][DamageCounter] += fDamage
+	Player[iAttacker][GotIcicleForDmg] = PlayerF[iAttacker][DamageCounter] >= ICICLE_AMMO_ADD_DMG
+	if (Player[iAttacker][GotIcicleForDmg])
+	{
+		try_increase_icicles_ammo(iAttacker)
+		PlayerF[iAttacker][DamageCounter] = 0.0
+	}
 }
 
 public RG_CBasePlayerWeapon_SendWeaponAnim_Pre(const iItem, iAnim, iSkiplocal)
@@ -763,11 +801,17 @@ public icicle_touch(iIcicleEnt, iOther)
 				if (get_user_team(iOwner) != get_entvar(iOther, var_skin) + 1)
 				{
 					new Float:fDamage = icicle_get_damage(iIcicleEnt)
-					ExecuteHamB(Ham_TakeDamage, iOther, iIcicleEnt, iOwner, fDamage, DMG_FREEZE)
+					new bool:bBuffed = get_entvar(iIcicleEnt, var_icicle_buffed)
+					new bool:bMinion = get_entvar(iOther, var_impulse) == IMPULSE_MINION && get_entvar(iOther, var_npccapture) <= 0
+					if (bMinion && bBuffed && Player[iOwner][Knife] == g_iKnifeId && random_float(0.0, 100.0) <= PlayerF[iOwner][CritChance])
+						fDamage = 2000.0
+					ExecuteHamB(Ham_TakeDamage, iOther, iIcicleEnt, iOwner, fDamage, bBuffed ? DMG_FREEZE : DMG_GENERIC)
+					if (bMinion && bBuffed && Player[iOwner][Knife] == g_iKnifeId && !(get_entvar(iOther, var_flags) & FL_KILLME))
+						try_increase_icicles_ammo(iOwner)
 
 					engfunc(EngFunc_EmitSound, iOther, CHAN_WEAPON, SOUND_ICICLE_DAMAGE, 1.0, ATTN_NORM, 0, PITCH_NORM)
-					rg_remove_entity(iIcicleEnt)
 					create_directed_bloodstream(iIcicleEnt)
+					rg_remove_entity(iIcicleEnt)
 					return
 				}
 			}
@@ -914,6 +958,32 @@ public ice_clone_think(iCloneEnt)
 		try_increase_icicles_ammo(iOwner)
 	}
 
+	iTarget = NULLENT
+	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vOrigin, FROST_RADIUS)))
+	{
+		if (iTarget <= MaxClients || !(get_entvar(iTarget, var_flags) & FL_MONSTER)
+			|| (get_entvar(iTarget, var_flags) & FL_KILLME) || get_entvar(iTarget, var_solid) == SOLID_NOT || get_entvar(iTarget, var_npccapture) > 0)
+			continue
+
+		if (get_entvar(iTarget, var_skin) + 1 == iTeam)
+		{
+			if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION)
+				ExecuteHamB(Ham_TakeDamage, iTarget, iCloneEnt, iOwner, 0.0, DMG_SLOWFREEZE)
+			continue
+		}
+
+		if (!iTeam)
+			continue
+
+		new Float:vMonsterOrigin[3]
+		get_entvar(iTarget, var_origin, vMonsterOrigin)
+
+		ExecuteHamB(Ham_TakeDamage, iTarget, iCloneEnt, iOwner, 0.0,
+			calc_freeze_level_by_distance(get_distance_f(vMonsterOrigin, vOrigin), FROST_RADIUS) == 2 ? DMG_FREEZE : DMG_SLOWFREEZE)
+		if (get_entvar(iTarget, var_impulse) == IMPULSE_MINION)
+			try_increase_icicles_ammo(iOwner)
+	}
+
 	if (get_entvar(iCloneEnt, var_clone_buffed) && is_user_alive(iOwner))
 	{
 		new Float:vViewOfs[3], Float:vAimOrigin[3], Float:vAimAngles[3]
@@ -973,6 +1043,20 @@ public ice_clone_touch(iEnt, iOther)
 					kc_player_freeze(iOther, FREEZE_TIME, iOwner)
 			}
 
+			ice_clone_remove(iEnt)
+		}
+	}
+	else if (iOther > MaxClients && is_entity(iOther) && (get_entvar(iOther, var_flags) & FL_MONSTER))
+	{
+		new iOwner = get_entvar(iEnt, var_owner)
+		if (get_user_team(iOwner) != get_entvar(iOther, var_skin) + 1)
+		{
+			if (get_entvar(iOther, var_npccapture) > 0 || get_entvar(iOther, var_solid) == SOLID_NOT)
+				return
+			new bool:bFrozen = Float:get_entvar(iOther, var_framerate) == 0.0
+			ExecuteHamB(Ham_TakeDamage, iOther, iEnt, iOwner, 0.0, DMG_FREEZE)
+			if (!bFrozen && get_entvar(iOther, var_impulse) == IMPULSE_MINION && is_user_connected(iOwner))
+				try_increase_icicles_ammo(iOwner)
 			ice_clone_remove(iEnt)
 		}
 	}
@@ -1080,6 +1164,7 @@ frost_buff_attack_pre(iPlayer)
 	{
 		g_eAttackState[AD_ATTACKER] = iPlayer
 		g_eAttackState[AD_VICTIM] = 0
+		g_eAttackState[AD_MINION_VICTIM] = 0
 		g_eAttackState[AD_WAS_HIT] = false
 
 		EnableHookChain(g_hcFrostClearMultiDamage)
@@ -1091,6 +1176,16 @@ frost_buff_attack_post(iPlayer)
 	if (g_eAttackState[AD_ATTACKER] == iPlayer)
 	{
 		g_eAttackState[AD_ATTACKER] = 0
+
+		new iMinionVictim = g_eAttackState[AD_MINION_VICTIM]
+		if (Player[iPlayer][FrostBuffTime] > 0.0 && iMinionVictim && is_entity(iMinionVictim)
+			&& !(get_entvar(iMinionVictim, var_flags) & FL_KILLME))
+		{
+			new bool:bMinionCrit = random_float(0.0, 100.0) <= PlayerF[iPlayer][CritChance]
+			ExecuteHamB(Ham_TakeDamage, iMinionVictim, iPlayer, iPlayer, bMinionCrit ? 2000.0 : 0.0, DMG_FREEZE)
+			kc_player_slow(iPlayer, 0.5, FREEEZE_ABIL_SLOW_TIME)
+			try_increase_icicles_ammo(iPlayer)
+		}
 
 		new iVictim = g_eAttackState[AD_VICTIM]
 		if (Player[iPlayer][FrostBuffTime] > 0.0 && is_user_alive(iVictim)
@@ -1390,8 +1485,8 @@ public efk_ability3(iPlayer)
 	set_entvar(iCloneSkeleton, var_solid, SOLID_TRIGGER)
 	set_entvar(iCloneSkeleton, var_owner, iPlayer)
 	set_entvar(iCloneSkeleton, var_team, get_user_team(iPlayer))
-	set_entvar(iCloneSkeleton, var_rendermode, kRenderNormal)
-	set_entvar(iCloneSkeleton, var_renderamt, 16.0)
+	set_entvar(iCloneSkeleton, var_rendermode, kRenderTransAlpha)
+	set_entvar(iCloneSkeleton, var_renderamt, 0.0)
 	set_entvar(iCloneSkeleton, var_clone_buffed, bBuffed)
 
 	new iBlend[2], iSeq, iPlayerSeq

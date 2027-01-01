@@ -488,13 +488,114 @@ public efk_status_draw(iPlayer, iSubject, iKnifeId)
 
 public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDistanceAllowed)
 {
-	if (Player[iPlayer][PlrKnife] != g_iKnifeId || !is_entity_player(iTarget))
+	if (Player[iPlayer][PlrKnife] != g_iKnifeId || Player[iPlayer][PlrTentacles])
+		return PLUGIN_CONTINUE
+
+	if (tentacles_enemy_minion(iPlayer, iTarget))
+	{
+		kc_player_set_crosshair(iPlayer, !bDistanceAllowed ? CROSSHAIR_FAR : (tentacles_can_capture(iTarget) ? CROSSHAIR_OK : CROSSHAIR_CANNOT))
+		return PLUGIN_HANDLED
+	}
+
+	if (!is_entity_player(iTarget))
 		return PLUGIN_CONTINUE
 
 	if (get_entvar(iTarget, var_waterlevel) >= 2)
 		return _:CROSSHAIR_CANNOT
 
 	return PLUGIN_CONTINUE
+}
+
+bool:tentacles_enemy_minion(iPlayer, iTarget)
+{
+	return bool:(iTarget > MaxClients && !is_nullent(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& get_entvar(iTarget, var_skin) + 1 != get_member(iPlayer, m_iTeam))
+}
+
+bool:tentacles_can_capture(iTarget)
+{
+	if (get_entvar(iTarget, var_waterlevel) >= 2 || get_entvar(iTarget, var_npccapture) > 0)
+		return false
+
+	if (get_entvar(iTarget, var_flags) & FL_ONGROUND)
+		return true
+
+	new Float:vStart[3], Float:vEnd[3], Float:fFraction
+	get_entvar(iTarget, var_origin, vStart)
+	xs_vec_copy(vStart, vEnd)
+	vEnd[2] -= 96.0
+	engfunc(EngFunc_TraceMonsterHull, iTarget, vStart, vEnd, DONT_IGNORE_MONSTERS, iTarget, 0)
+	get_tr2(0, TR_flFraction, fFraction)
+	return fFraction < 1.0
+}
+
+public efk_ability_pre(iPlayer, iTarget)
+{
+	if (Player[iPlayer][PlrKnife] != g_iKnifeId || Player[iPlayer][PlrTentacles] || !tentacles_enemy_minion(iPlayer, iTarget))
+		return PLUGIN_CONTINUE
+
+	if (!tentacles_can_capture(iTarget))
+		return PLUGIN_HANDLED
+
+	new iEffect = rg_create_entity(INFO_TARGET, true)
+	if (is_nullent(iEffect))
+		return PLUGIN_HANDLED
+
+	set_entvar(iEffect, var_impulse, IMPULSE_NPC_CAPTURE)
+	set_entvar(iEffect, var_owner, iTarget)
+	ExecuteHamB(Ham_TakeDamage, iTarget, iEffect, iPlayer, 0.0, DMG_NPC_HOLD)
+	if (get_entvar(iTarget, var_npccapture) != iEffect)
+	{
+		rg_remove_entity(iEffect)
+		return PLUGIN_HANDLED
+	}
+
+	new Float:fNow = get_gametime()
+	engfunc(EngFunc_SetModel, iEffect, MODEL_W_TENTACLES)
+	set_entvar(iEffect, var_framerate, 1.0)
+	set_entvar(iEffect, var_animtime, fNow)
+	set_entvar(iEffect, var_fuser1, fNow + CAPTURE_TIME)
+	if (Float:get_entvar(iTarget, var_npchackuntil) > fNow)
+	{
+		set_entvar(iEffect, var_captureblockcharge, 1)
+		set_entvar(iTarget, var_npchackuntil, 0.0)
+	}
+	SetThink(iEffect, "minion_capture_think")
+	minion_capture_think(iEffect)
+	engfunc(EngFunc_EmitSound, iTarget, CHAN_AUTO, SOUND_TENTACLES_CAPTURE, 1.0, ATTN_NORM, 0, PITCH_NORM)
+	kc_player_set_abil1_charge(iPlayer, -1.0)
+	return PLUGIN_HANDLED
+}
+
+public minion_capture_think(iEffect)
+{
+	new iTarget = get_entvar(iEffect, var_owner)
+	new Float:fNow = get_gametime()
+	if (iTarget > MaxClients && !is_nullent(iTarget) && get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+		&& get_entvar(iTarget, var_npccapture) == iEffect)
+	{
+		if (!(get_entvar(iTarget, var_flags) & FL_KILLME) && fNow < Float:get_entvar(iEffect, var_fuser1)
+			&& get_entvar(iTarget, var_waterlevel) < 2)
+		{
+			new Float:vOrigin[3]
+			get_entvar(iTarget, var_origin, vOrigin)
+			vOrigin[2] += 36.0
+			engfunc(EngFunc_SetOrigin, iEffect, vOrigin)
+			if (!get_entvar(iEffect, var_sequence) && fNow >= Float:get_entvar(iEffect, var_animtime) + 1.0)
+				capture_think(iEffect)
+			set_entvar(iEffect, var_nextthink, fNow + 0.05)
+			return
+		}
+		set_entvar(iTarget, var_npccapture, 0)
+	}
+
+	set_entvar(iEffect, var_animtime, fNow)
+	set_entvar(iEffect, var_sequence, 1)
+	set_entvar(iEffect, var_nextthink, fNow + 1.0)
+	set_entvar(iEffect, var_body, 0)
+	set_entvar(iEffect, var_impulse, 0)
+	SetThink(iEffect, "capture_think")
 }
 
 public efk_ability(iPlayer, iTarget)
@@ -653,6 +754,12 @@ public efk_ability3(iPlayer)
 			send_msg_TE_BEAMENTS(iPlayer, iEnt, g_pTentacleSpr, 0, 0, 15, 20, 1, {192, 192, 56}, 255, 15)
 
 			set_hack(iEnt)
+			iTargetsNum++
+		}
+		else if (tentacles_enemy_minion(iPlayer, iEnt) && get_entvar(iEnt, var_npccapture) <= 0)
+		{
+			set_entvar(iEnt, var_npchackuntil, get_gametime() + HACK_TIME)
+			send_msg_TE_BEAMENTS(iPlayer, iEnt, g_pTentacleSpr, 0, 0, 15, 20, 1, {192, 192, 56}, 255, 15)
 			iTargetsNum++
 		}
 	}

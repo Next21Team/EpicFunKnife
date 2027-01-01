@@ -12,6 +12,7 @@
 #include <next_client_api>
 #include <efk_const>
 #include <efk_utils>
+#include <efk_ice>
 
 new const PLUGIN[] = "EFK Core"
 
@@ -82,7 +83,6 @@ new const SPRITE_CRIT_FLAME[]		= "sprites/next21_efk/flame_blue.spr"
 new const SOUND_FROST_HIT[]			= "next21_efk/frost_hit.wav"
 new const SOUND_DUCT2[]				= "player/pl_duct2.wav"
 new const SOUND_CRASH_ICEBLOCK[]	= "next21_efk/ice_block_crash.wav"
-new const MODEL_ICEBLOCK[]			= "models/next21_efk/ice_block.mdl"
 
 new const _SOUND_GUI_CLICK[]		= SOUND_GUI_CLICK
 new const _SOUND_GUI_ERROR[]		= SOUND_GUI_ERROR
@@ -354,6 +354,7 @@ enum _:PlayerPropertiesF
 	Float:PlrInvisionStartTime,
 	Float:PlrCloneTimeValue,
 	Float:PlrCloneRegenTime,
+	Float:PlrShadowSpawn,
 	Float:PlrScreenFadeTime,
 	Float:PlrNightvisionTime,
 	Float:PlrPreGameTime,
@@ -478,7 +479,7 @@ g_item_data[MAX_ITEMS][ItemProperties],
 g_menu_item_data[MAX_MENUITEMS][MenuItemProperties],
 g_view_action_data[MAX_VIEW_ACTIONS][ViewActionProperties],
 
-forward_abil_pre, forward_abil_post, forward_core_change_knife_pre, forward_core_change_knife_post,
+forward_projectile_block_pre, forward_abil_pre, forward_abil_post, forward_core_change_knife_pre, forward_core_change_knife_post,
 forward_crosshair_draw_pre,
 forward_abil2_pre, forward_abil2_post, forward_abil3_pre, forward_abil3_post, forward_abil4_pre, forward_abil4_post,
 forward_charge_draw_pre, forward_player_knife_killed, forward_player_death, forward_player_change_team, forward_status_draw,
@@ -635,6 +636,7 @@ public plugin_natives()
 
 	register_native("kc_darkness", "_21kc_darkness")
 	register_native("kc_player_in_darkness", "_21kc_player_in_darkness")
+	register_native("kc_player_has_hpscan", "_21kc_player_has_hpscan")
 
 	register_native("kc_silence", "_21kc_silence")
 	register_native("kc_player_in_silence", "_21kc_player_in_silence")
@@ -655,6 +657,7 @@ public plugin_natives()
 	register_native("kc_player_get_bair", "_21kc_player_get_bair")
 	register_native("kc_player_set_bair", "_21kc_player_set_bair")
 
+	register_native("kc_player_blocks_projectile", "_21kc_player_blocks_projectile")
 	register_native("kc_player_burn", "_21kc_player_burn")
 	register_native("kc_player_in_burn", "_21kc_player_in_burn")
 	register_native("kc_player_unburn", "_21kc_player_unburn")
@@ -817,6 +820,7 @@ public plugin_init()
 
 	g_tInventoryCache = TrieCreate()
 
+	forward_projectile_block_pre = CreateMultiForward("efk_projectile_block_pre", ET_STOP, FP_CELL, FP_CELL)
 	forward_abil_pre = CreateMultiForward("efk_ability_pre", ET_STOP, FP_CELL, FP_CELL)
 	forward_abil_post = CreateMultiForward("efk_ability_post", ET_IGNORE, FP_CELL, FP_CELL)
 	forward_core_change_knife_pre = CreateMultiForward("efk_change_knife_core_pre", ET_STOP, FP_CELL, FP_CELL)
@@ -1510,7 +1514,11 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 			}
 			case VIS_SHADOW:
 			{
-				if (!is_nullent(Player[iPlayer][PlrClone]))
+				new iHost = Player[iPlayer][PlrClone]
+				if (!is_nullent(iHost) && (is_entity_player(iHost)
+					|| (get_entvar(iHost, var_impulse) == IMPULSE_MINION && !(get_entvar(iHost, var_flags) & FL_KILLME)
+						&& get_entvar(iHost, var_skin) + 1 == iTeam && get_entvar(iHost, var_solid) != SOLID_NOT
+						&& Float:get_entvar(iHost, var_npcspawntime) == PlayerF[iPlayer][PlrShadowSpawn])))
 				{
 					static Float:fHealth, iClone, bool:bClonePlayer
 
@@ -1526,6 +1534,8 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					{
 						if (bClonePlayer)
 							player_heal(iClone, SHADOW_REGEN, iPlayer, true)
+						else
+							ExecuteHamB(Ham_TakeDamage, iClone, iPlayer, iPlayer, SHADOW_REGEN, DMG_NPC_HEAL)
 
 						player_heal(iPlayer, SHADOW_REGEN, iPlayer, true)
 
@@ -1540,6 +1550,7 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 					if (fBlockFlood[iPlayer] < fGameTime)
 					{
 						if ((bClonePlayer && Player[iClone][PlrCaptureType] == CAPTURE_NORMAL)
+							|| (!bClonePlayer && get_entvar(iClone, var_npccapture) > 0)
 							|| (g_iSilenceTeam != -1 && g_iSilenceTeam != iTeam))
 						{
 							if (PlayerF[iPlayer][PlrCloneTimeValue] > 0.0)
@@ -1721,16 +1732,7 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 			if (PlayerF[iPlayer][PlrFrozen] > fGameTime)
 			{
 				if (Player[iPlayer][PlrIceblockEnt])
-				{
-					get_entvar(iPlayer, var_origin, vOrigin)
-
-					if (!(get_entvar(iPlayer, var_flags) & FL_DUCKING))
-						vOrigin[2] -= 18.0
-
-					vOrigin[2] -= 18.0
-					engfunc(EngFunc_SetOrigin, Player[iPlayer][PlrIceblockEnt], vOrigin)
-					set_entvar(Player[iPlayer][PlrIceblockEnt], var_origin, vOrigin)
-				}
+					player_position_ice(iPlayer, Player[iPlayer][PlrIceblockEnt])
 			}
 			else
 				player_unfreeze(iPlayer)
@@ -2356,9 +2358,10 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 			fNewDamage = fDamage * FALL_EASING
 			SetHamParamFloat(4, fNewDamage)
 		}
-		else if (!is_nullent(iGroundEnt) && get_entvar(iGroundEnt, var_impulse) == IMPULSE_ZOMBIE)
+		else if (!is_nullent(iGroundEnt) && get_entvar(iGroundEnt, var_impulse) == IMPULSE_MINION)
 		{
-			ExecuteHamB(Ham_TakeDamage, iGroundEnt, 0, iGroundEnt, 9000.0, DMG_FALL)
+			if (get_entvar(iGroundEnt, var_skin) + 1 != iVictimTeam)
+				ExecuteHamB(Ham_TakeDamage, iGroundEnt, iVictim, iVictim, fDamage * FALL_DAMAGE, DMG_FALL)
 			fNewDamage = fDamage * FALL_EASING
 			SetHamParamFloat(4, fNewDamage)
 		}
@@ -2546,7 +2549,7 @@ public fw_EnvExposion_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFla
 	if (!is_entity_player(iAttacker))
 		return HAM_IGNORED
 
-	if (get_entvar(iVictim, var_impulse) == IMPULSE_ZOMBIE)
+	if (get_entvar(iVictim, var_impulse) == IMPULSE_MINION)
 	{
 		new iOwner = get_entvar(iVictim, var_npcowner)
 
@@ -4977,8 +4980,8 @@ player_reset_abil1_charge(iPlayer)
 {
 	new iKnifeId = Player[iPlayer][PlrKnife]
 
-	new iChargeBooster = player_item_get_value(iPlayer, g_iChargeBoosterItemId)
-	if (g_iChargeBoosterItemId > -1 && iChargeBooster > 0
+	new iChargeBooster = g_iChargeBoosterItemId > -1 ? player_item_get_value(iPlayer, g_iChargeBoosterItemId) : 0
+	if (iChargeBooster > 0
 		&& player_item_get_mode(iPlayer, g_iChargeBoosterItemId)
 		&& !g_bIsRoundEnded
 		&& !CheckPlayerGameFlag(iPlayer, PLGF_IS_DISABLED_INVENTORY))
@@ -5142,8 +5145,11 @@ accept_dealt_damage(iVictim, iAttacker)
 			new iHealth = pev(iVictim, pev_health)
 			if (iHealth > 0) iHealthTmp -= iHealth
 
-			Player[iAttacker][PlrDamageAccept][iVictim] += iHealthTmp
-			Player[iAttacker][PlrDamageAcceptRnd][iVictim] += iHealthTmp
+			if (iHealthTmp > 0)
+			{
+				Player[iAttacker][PlrDamageAccept][iVictim] += iHealthTmp
+				Player[iAttacker][PlrDamageAcceptRnd][iVictim] += iHealthTmp
+			}
 		}
 
 		Player[iVictim][PlrHealthTmp] = 0
@@ -6624,6 +6630,21 @@ player_unburn(iPlayer)
 	}
 }
 
+public player_ice_think(iBlock)
+{
+	new Float:fTime = get_gametime()
+	if (ice_advance(iBlock, fTime))
+		set_entvar(iBlock, var_nextthink, fTime + 0.03)
+}
+
+player_position_ice(iPlayer, iBlock)
+{
+	new Float:vOrigin[3]
+	get_entvar(iPlayer, var_origin, vOrigin)
+	vOrigin[2] -= (get_entvar(iPlayer, var_flags) & FL_DUCKING) ? 18.0 : 36.0
+	engfunc(EngFunc_SetOrigin, iBlock, vOrigin)
+}
+
 bool:player_freeze(iPlayer, Float:fFreezeTime, iAttacker)
 {
 	if (iPlayer != iAttacker && Player[iPlayer][PlrTeam] == Player[iAttacker][PlrTeam])
@@ -6673,25 +6694,18 @@ bool:player_freeze(iPlayer, Float:fFreezeTime, iAttacker)
 	new iIceBlockEnt = rg_create_entity(SZ_INFO_TARGET)
 	if (!is_nullent(iIceBlockEnt))
 	{
-		engfunc(EngFunc_SetModel, iIceBlockEnt, MODEL_ICEBLOCK)
-
-		set_entvar(iIceBlockEnt, var_animtime, get_gametime())
-		set_entvar(iIceBlockEnt, var_frame, 0.0)
-		set_entvar(iIceBlockEnt, var_framerate, 0.7)
-		set_entvar(iIceBlockEnt, var_sequence, 0)
-
+		ice_start(iIceBlockEnt, ICE_BODY_PLAYER)
+		SetThink(iIceBlockEnt, "player_ice_think")
+		set_entvar(iIceBlockEnt, var_nextthink, get_gametime() + 0.03)
 		set_entvar(iIceBlockEnt, var_rendermode, kRenderNormal)
 		set_entvar(iIceBlockEnt, var_renderfx, kRenderFxGlowShell)
 		set_entvar(iIceBlockEnt, var_rendercolor, Float:{FROST_COLOR_R.0, FROST_COLOR_G.0, FROST_COLOR_B.0} )
 		set_entvar(iIceBlockEnt, var_renderamt, 16.0)
 
-		new Float:vAngles[3], Float:vOrigin[3]
+		new Float:vAngles[3]
 		vAngles[1] = random_float(0.0, 359.9)
-
 		set_entvar(iIceBlockEnt, var_angles, vAngles)
-		get_entvar(iPlayer, var_origin, vOrigin)
-		engfunc(EngFunc_SetOrigin, iIceBlockEnt, vOrigin)
-		set_entvar(iIceBlockEnt, var_origin, vOrigin)
+		player_position_ice(iPlayer, iIceBlockEnt)
 
 		engfunc(EngFunc_SetSize, iIceBlockEnt, Float:{-8.0, -8.0, -4.0}, Float:{8.0, 8.0, 4.0})
 		Player[iPlayer][PlrIceblockEnt] = iIceBlockEnt
@@ -8116,6 +8130,7 @@ public bool:_21kc_player_shadow(plugin, num_params)
 		send_msg_ScreenFade((1<<12), (1<<8), (1<<4), {0, 0, 255}, 100, MSG_ONE, _, iPlayer)
 	}
 
+	PlayerF[iPlayer][PlrShadowSpawn] = is_entity_player(iTarget) ? 0.0 : Float:get_entvar(iTarget, var_npcspawntime)
 	Player[iPlayer][PlrVisibility] = VIS_SHADOW;
 	SetPlayerGameFlag(iPlayer, PLGF_IN_UNABILITY);
 	Player[iPlayer][PlrClone] = iTarget
@@ -8202,6 +8217,14 @@ public bool:_21kc_player_in_darkness(plugin, num_params)
 	return g_iDarknessTeam > 0
 		&& Player[iPlayer][PlrTeam] != g_iDarknessTeam
 		&& Player[iPlayer][PlrVision] != VISION_NIGHT
+}
+
+public bool:_21kc_player_has_hpscan(plugin, num_params)
+{
+	new iPlayer = get_param(1)
+	return CheckPlayerGameFlag(iPlayer, PLGF_IS_ALIVE)
+		&& is_hp_scan_available(iPlayer)
+		&& (g_iDarknessTeam == -1 || g_iDarknessTeam == Player[iPlayer][PlrTeam])
 }
 
 public bool:_21kc_silence(plugin, num_params)
@@ -8310,6 +8333,17 @@ public _21kc_player_set_bair(plugin, num_params)
 		new iUser3 = get_entvar(iPlayer, var_iuser3)
 		set_entvar(iPlayer, var_iuser3, iUser3 | PLAYER_PREVENT_CLIMB)
 	}
+}
+
+public bool:_21kc_player_blocks_projectile(plugin, num_params)
+{
+	new iPlayer = get_param(1), iProjectile = get_param(2)
+	if (!is_entity_player(iPlayer) || !CheckPlayerGameFlag(iPlayer, PLGF_IS_ALIVE) || is_nullent(iProjectile))
+		return false
+
+	new iResult
+	ExecuteForward(forward_projectile_block_pre, iResult, iPlayer, iProjectile)
+	return iResult == PLUGIN_HANDLED
 }
 
 public bool:_21kc_player_burn(plugin, num_params)

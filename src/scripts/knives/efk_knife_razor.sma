@@ -106,6 +106,9 @@ new const CLASSNAME_SPHERE_SHELL[]	= "next21_razor_sphere_sh"
 #define STATUS_COLOR_G				0
 #define STATUS_COLOR_B				255
 
+#define MAX_ENTITIES_NUM 2048
+new Float:g_fNpcSpawn[MAX_ENTITIES_NUM + 1], Float:g_fNpcStolen[MAX_ENTITIES_NUM + 1][MAX_PLAYERS + 1]
+new Float:g_fNpcSphereDelay[MAX_ENTITIES_NUM + 1]
 new bool:g_bDrivePushPending[MAX_PLAYERS + 1]
 new bool:g_bDrivePunchBoost[MAX_PLAYERS + 1]
 new Float:g_vDrivePush[MAX_PLAYERS + 1][3]
@@ -139,6 +142,7 @@ enum _:PlayerData
 	PlrKnife,
 	PlrTeam,
 	PlrStealingTarget,
+	Float:PlrStealingSpawn,
 	Float:PlrStolenSpeed[MAX_PLAYERS + 1],
 	bool:PlrDriveMode,
 	bool:PlrPushMarkedBy[MAX_PLAYERS + 1],
@@ -249,6 +253,7 @@ public client_putinserver(iPlayer)
 
 public client_disconnected(iPlayer)
 {
+	razor_return_minions(iPlayer)
 	if (Player[iPlayer][PlrStealingTarget])
 		out_stealing(iPlayer, Player[iPlayer][PlrStealingTarget])
 
@@ -323,24 +328,27 @@ public RG_CBasePlayer_PreThink_Post(iPlayer)
 
 	if (iStealingTarget && Player[iPlayer][PlrStealDelay] <= fGameTime)
 	{
-		if ((get_entvar(iPlayer, var_flags) & FL_INWATER) || (get_entvar(iStealingTarget, var_flags) & FL_INWATER)
+		if (!is_entity_player(iStealingTarget) && !razor_same_minion(iPlayer, iStealingTarget))
+			out_stealing(iPlayer, iStealingTarget)
+		else if ((get_entvar(iPlayer, var_flags) & FL_INWATER) || (get_entvar(iStealingTarget, var_flags) & FL_INWATER)
 			|| rg_entity_range(iPlayer, iStealingTarget) > ABIL1_MAXDIST + 40.0
 			|| kc_player_in_silence(iPlayer)
-			|| kc_player_check_game_flag(iStealingTarget, PLGF_IN_UNABILITY)
-			|| kc_player_get_powerspeed(iStealingTarget) < MIN_POWER_SPEED_STEAL)
+			|| (is_entity_player(iStealingTarget) && kc_player_check_game_flag(iStealingTarget, PLGF_IN_UNABILITY))
+			|| razor_power(iStealingTarget) < MIN_POWER_SPEED_STEAL)
 		{
 			out_stealing(iPlayer, iStealingTarget)
 		}
 		else
 		{
-			if (kc_player_in_reflection(iStealingTarget))
+			if (is_entity_player(iStealingTarget) && kc_player_in_reflection(iStealingTarget))
 			{
 				steal_speed(iStealingTarget, iPlayer, 6.0, 6.0)
 			}
 			else
 			{
-				Player[iPlayer][PlrStolenSpeed][iStealingTarget] += 4.0
-				steal_speed(iPlayer, iStealingTarget, 5.0, 4.0)
+				if (is_entity_player(iStealingTarget))
+					Player[iPlayer][PlrStolenSpeed][iStealingTarget] += 4.0
+				steal_speed(iPlayer, iStealingTarget, 5.0, 4.0, true)
 			}
 
 			Player[iPlayer][PlrStealDelay] += 0.5
@@ -437,6 +445,7 @@ public RG_CBasePlayer_PreThink_Post(iPlayer)
 
 public RG_CBasePlayer_Killed_Pre(iVictim, iAttacker)
 {
+	razor_return_minions(iVictim)
 	new iTarget
 
 	if (Player[iVictim][PlrStealingTarget])
@@ -681,6 +690,79 @@ public Ham_PlayerTakeDamage_Post(iVictim, iInflictor, iAttacker, Float:fDamage, 
 	return HAM_IGNORED
 }
 
+bool:razor_minion(iPlayer, iTarget)
+{
+	return bool:(iTarget > MaxClients && iTarget <= MAX_ENTITIES_NUM && is_entity(iTarget)
+		&& get_entvar(iTarget, var_impulse) == IMPULSE_MINION && get_entvar(iTarget, var_solid) != SOLID_NOT
+		&& !(get_entvar(iTarget, var_flags) & FL_KILLME) && get_entvar(iTarget, var_npccapture) <= 0
+		&& get_entvar(iTarget, var_skin) + 1 != Player[iPlayer][PlrTeam])
+}
+
+bool:razor_same_minion(iPlayer, iTarget)
+{
+	return bool:(razor_minion(iPlayer, iTarget)
+		&& Player[iPlayer][PlrStealingSpawn] == Float:get_entvar(iTarget, var_npcspawntime))
+}
+
+Float:razor_power(iTarget)
+{
+	if (is_entity_player(iTarget))
+		return kc_player_get_powerspeed(iTarget)
+
+	new Float:vState[NpcRazorState]
+	get_entvar(iTarget, var_npcrazor, vState)
+	return vState[NpcPowerSpeed]
+}
+
+razor_drain_minion(iPlayer, iTarget, Float:fAmount, bool:bReturn=true)
+{
+	new Float:fSpawn = get_entvar(iTarget, var_npcspawntime)
+	if (g_fNpcSpawn[iTarget] != fSpawn)
+	{
+		g_fNpcSpawn[iTarget] = fSpawn
+		arrayset(g_fNpcStolen[iTarget], 0.0, MAX_PLAYERS + 1)
+	}
+
+	new Float:vState[NpcRazorState]
+	get_entvar(iTarget, var_npcrazor, vState)
+	vState[NpcPowerSpeed] -= fAmount
+	vState[NpcRecoverAt] = get_gametime() + 0.5
+	set_entvar(iTarget, var_npcrazor, vState)
+	if (bReturn)
+		g_fNpcStolen[iTarget][iPlayer] += fAmount
+}
+
+razor_return_minions(iPlayer)
+{
+	new iTarget = NULLENT
+	while ((iTarget = rg_find_ent_by_class(iTarget, CLASSNAME_MINION)))
+	{
+		if (iTarget > MAX_ENTITIES_NUM || g_fNpcStolen[iTarget][iPlayer] <= 0.0
+			|| g_fNpcSpawn[iTarget] != Float:get_entvar(iTarget, var_npcspawntime))
+			continue
+
+		new Float:vState[NpcRazorState]
+		get_entvar(iTarget, var_npcrazor, vState)
+		vState[NpcPowerSpeed] = floatmin(0.0, vState[NpcPowerSpeed] + g_fNpcStolen[iTarget][iPlayer])
+		set_entvar(iTarget, var_npcrazor, vState)
+		g_fNpcStolen[iTarget][iPlayer] = 0.0
+	}
+}
+
+razor_push_minion(iPlayer, iTarget, const Float:vVelocity[3], bool:bSlow)
+{
+	ExecuteHamB(Ham_TakeDamage, iTarget, iPlayer, iPlayer, 0.35, DMG_NPC_PUSH)
+	if (bSlow)
+	{
+		new Float:vState[NpcRazorState]
+		get_entvar(iTarget, var_npcrazor, vState)
+		vState[NpcPunchSlowUntil] = get_gametime() + ABIL3_SLOW_TIME
+		set_entvar(iTarget, var_npcrazor, vState)
+	}
+	set_entvar(iTarget, var_flags, get_entvar(iTarget, var_flags) & ~FL_ONGROUND)
+	set_entvar(iTarget, var_velocity, vVelocity)
+}
+
 public Ham_EnvExplosionTakeDamage_Post(iEnt, iInflictor, iPlayer, Float:fDamage, iFlags)
 {
 	if (!is_entity_player(iPlayer))
@@ -692,7 +774,7 @@ public Ham_EnvExplosionTakeDamage_Post(iEnt, iInflictor, iPlayer, Float:fDamage,
 	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
 		return HAM_IGNORED
 
-	if (get_entvar(iEnt, var_impulse) == IMPULSE_ZOMBIE)
+	if (get_entvar(iEnt, var_impulse) == IMPULSE_MINION)
 	{
 		if (Player[iPlayer][PlrTeam] == get_entvar(iEnt, var_skin) + 1)
 			return HAM_IGNORED
@@ -700,6 +782,27 @@ public Ham_EnvExplosionTakeDamage_Post(iEnt, iInflictor, iPlayer, Float:fDamage,
 		new Float:fHealth = Float:get_entvar(iEnt, var_health)
 		if (fHealth <= 0.0)
 			kc_player_set_powerspeed(iPlayer, kc_player_get_powerspeed(iPlayer) + 9.0)
+		else if (GetHamReturnStatus() != HAM_SUPERCEDE && iInflictor == iPlayer && fDamage > 0.0 && razor_minion(iPlayer, iEnt))
+		{
+			if (!Player[iPlayer][PlrDriveMode])
+			{
+				steal_speed(iPlayer, iEnt, 4.0, 4.0, true)
+				Player[iPlayer][PlrStealDelay] = floatmax(Player[iPlayer][PlrStealDelay], get_gametime() + 0.5)
+			}
+			else if (get_user_weapon(iPlayer) == CSW_KNIFE && rg_entity_range(iPlayer, iEnt) <= 100.0)
+			{
+				new Float:vPush[3], Float:vOrigin[3]
+				get_entvar(iEnt, var_origin, vPush)
+				get_entvar(iPlayer, var_origin, vOrigin)
+				xs_vec_sub(vPush, vOrigin, vPush)
+				vPush[2] = 0.0
+				xs_vec_normalize(vPush, vPush)
+				xs_vec_mul_scalar(vPush, DRIVE_PUSH_FORCE, vPush)
+				vPush[2] = DRIVE_PUSH_LIFT
+				kc_player_set_powerspeed(iPlayer, floatmax(0.0, kc_player_get_powerspeed(iPlayer) - DRIVE_HIT_COST))
+				razor_push_minion(iPlayer, iEnt, vPush, false)
+			}
+		}
 	}
 
 	return HAM_IGNORED
@@ -717,7 +820,7 @@ public sphere_think(iSphereEnt)
 
 	engfunc(EngFunc_EmitSound, iSphereEnt, CHAN_AUTO, SOUND_SPHERE_EXPLOSION, 1.0, ATTN_NORM, 0, PITCH_NORM)
 
-	new iTarget = NULLENT, iTargets[32], iTargetsNum
+	new iTarget = NULLENT, iTargets[MAX_PLAYERS * 3], iTargetsNum
 	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vOrigin, fRaidusKoef * SPHERE_RADIUS_EXPLOSION)) && iTargetsNum < sizeof iTargets)
 	{
 		if (is_user_alive(iTarget))
@@ -734,9 +837,9 @@ public sphere_think(iSphereEnt)
 					if (iSphereInitialSpeed >= 10 && Player[iOwner][PlrTeam] != get_entvar(iTarget, var_team))
 						kc_player_set_capture(get_entvar(iTarget, var_owner), CAPTURE_NONE)
 				}
-				case IMPULSE_ZOMBIE:
+				case IMPULSE_MINION:
 				{
-					if (Player[iOwner][PlrTeam] != get_entvar(iTarget, var_skin) + 1)
+					if (razor_minion(iOwner, iTarget))
 						iTargets[iTargetsNum++] = iTarget
 				}
 			}
@@ -777,6 +880,7 @@ public sphere_think(iSphereEnt)
 			}
 			else if (iSpeed > 0)
 			{
+				razor_drain_minion(iOwner, iTarget, float(iSpeed), false)
 				ExecuteHamB(Ham_TakeDamage, iTarget, iSphereEnt, iOwner, float(iSpeed), DMG_ENERGYBEAM | DMG_ALWAYSGIB)
 			}
 		}
@@ -822,6 +926,15 @@ public sphere_touch(iSphereEnt, iOther)
 	}
 	else
 	{
+		new iOwner = get_entvar(iSphereEnt, var_owner)
+		if (razor_minion(iOwner, iOther) && get_entvar(iSphereEnt, var_sphere_power) > 0
+			&& (g_fNpcSpawn[iOther] != Float:get_entvar(iOther, var_npcspawntime) || g_fNpcSphereDelay[iOther] <= get_gametime()))
+		{
+			razor_drain_minion(iOwner, iOther, float(SPHERE_STEAL_SPEED))
+			g_fNpcSphereDelay[iOther] = get_gametime() + 0.5
+			set_entvar(iSphereEnt, var_sphere_power, get_entvar(iSphereEnt, var_sphere_power) + SPHERE_STEAL_SPEED)
+		}
+
 		if (get_entvar(iOther, var_solid) > SOLID_TRIGGER)
 		{
 			engfunc(EngFunc_EmitSound, iSphereEnt, CHAN_AUTO,
@@ -875,6 +988,8 @@ public efk_player_change_team(iPlayer, iTeam)
 
 public efk_change_knife_core_post(iPlayer, iKnifeId)
 {
+	if (Player[iPlayer][PlrKnife] == g_iKnifeId && iKnifeId != g_iKnifeId)
+		razor_return_minions(iPlayer)
 	Player[iPlayer][PlrKnife] = iKnifeId
 
 	if (g_iKnifeId != iKnifeId)
@@ -908,29 +1023,40 @@ public efk_crosshair_draw_pre(iPlayer, iTarget, &AbilityType:iAbilType, bool:bDi
 	if (Player[iPlayer][PlrKnife] != g_iKnifeId)
 		return PLUGIN_CONTINUE
 
-	if (!is_entity_player(iTarget))
-		return PLUGIN_CONTINUE
-
-	if (get_stealer(iTarget))
-		return _:CROSSHAIR_CANNOT
-
-	if (Player[iPlayer][PlrStealingTarget] || Player[iTarget][PlrKnife] == g_iKnifeId
-		|| (get_entvar(iPlayer, var_flags) & FL_INWATER)
-		|| (get_entvar(iTarget, var_flags) & FL_INWATER)
-		|| kc_player_get_powerspeed(iTarget) < MIN_POWER_SPEED_STEAL)
+	if (razor_minion(iPlayer, iTarget))
 	{
-		return _:CROSSHAIR_CANNOT
+		kc_player_set_crosshair(iPlayer, !bDistanceAllowed ? CROSSHAIR_FAR : (razor_can_steal(iPlayer, iTarget) ? CROSSHAIR_OK : CROSSHAIR_CANNOT))
+		return PLUGIN_HANDLED
 	}
+	if (is_entity_player(iTarget) && !razor_can_steal(iPlayer, iTarget))
+		return _:CROSSHAIR_CANNOT
 
 	return PLUGIN_CONTINUE
 }
 
+bool:razor_can_steal(iPlayer, iTarget)
+{
+	if (get_stealer(iTarget))
+		return false
+
+	return bool:(!Player[iPlayer][PlrStealingTarget] && (!is_entity_player(iTarget) || Player[iTarget][PlrKnife] != g_iKnifeId)
+		&& !(get_entvar(iPlayer, var_flags) & FL_INWATER) && !(get_entvar(iTarget, var_flags) & FL_INWATER)
+		&& razor_power(iTarget) >= MIN_POWER_SPEED_STEAL)
+}
+
+public efk_ability_pre(iPlayer, iTarget)
+{
+	if (Player[iPlayer][PlrKnife] != g_iKnifeId || !razor_minion(iPlayer, iTarget))
+		return PLUGIN_CONTINUE
+
+	if (efk_ability(iPlayer, iTarget) == PLUGIN_CONTINUE)
+		kc_player_set_abil1_charge(iPlayer, -1.0)
+	return PLUGIN_HANDLED
+}
+
 public efk_ability(iPlayer, iTarget)
 {
-	if (!start_stealing(iPlayer, iTarget))
-		return PLUGIN_HANDLED
-
-	return PLUGIN_CONTINUE
+	return start_stealing(iPlayer, iTarget) ? PLUGIN_CONTINUE : PLUGIN_HANDLED
 }
 
 public efk_ability2(iPlayer)
@@ -1141,22 +1267,29 @@ razor_set_drive(iPlayer, bool:bEnable)
 	}
 }
 
-steal_speed(iPlayer, iTarget, Float:fAdd, Float:fSub)
+steal_speed(iPlayer, iTarget, Float:fAdd, Float:fSub, bool:bReturn=false)
 {
 	kc_player_set_powerspeed(iPlayer, kc_player_get_powerspeed(iPlayer) + fAdd)
-	kc_player_set_powerspeed(iTarget, kc_player_get_powerspeed(iTarget) - fSub)
+	if (is_entity_player(iTarget))
+		kc_player_set_powerspeed(iTarget, kc_player_get_powerspeed(iTarget) - fSub)
+	else
+		razor_drain_minion(iPlayer, iTarget, fSub, bReturn)
 }
 
 bool:razor_punch_try_hit_enemy(iPlayer)
 {
-	new iPushedPlayers[MAX_PLAYERS], iPushedPlayersNum, Float:vVec[3]
+	new iPushedPlayers[MAX_PLAYERS * 3], iPushedPlayersNum, Float:vVec[3]
 
 	get_ahead_origin(iPlayer, Player[iPlayer][PlrLastVelocity], 35.0, vVec)
 	new iTarget = NULLENT
-	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vVec, 45.0)) <= MaxClients)
+	while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vVec, 45.0)) && iPushedPlayersNum < sizeof iPushedPlayers)
 	{
-		if (iTarget < 1)
-			break
+		if (!is_entity_player(iTarget))
+		{
+			if (razor_minion(iPlayer, iTarget))
+				iPushedPlayers[iPushedPlayersNum++] = iTarget
+			continue
+		}
 
 		if (iTarget == iPlayer || !Player[iTarget][PlrIsAlive])
 			continue
@@ -1174,6 +1307,12 @@ bool:razor_punch_try_hit_enemy(iPlayer)
 	for (new i; i < iPushedPlayersNum; i++)
 	{
 		iTarget = iPushedPlayers[i]
+		if (!is_entity_player(iTarget))
+		{
+			razor_push_minion(iPlayer, iTarget, vVec, true)
+			steal_speed(iPlayer, iTarget, 20.0, 20.0)
+			continue
+		}
 
 		kc_player_unfreeze(iTarget)
 
@@ -1237,11 +1376,12 @@ bool:razor_punch_try_hit_wall(iPlayer)
 		vNormal[0] = -vNormal[0]
 		vNormal[1] = -vNormal[1]
 
-		new iTarget = 0
-		while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vVecEnd, ABIL3_SCREENSHAKE_RADIUS)) <= MaxClients)
+		new iTarget = NULLENT
+		while ((iTarget = engfunc(EngFunc_FindEntityInSphere, iTarget, vVecEnd, ABIL3_SCREENSHAKE_RADIUS)))
 		{
-			if (iTarget < 1)
-				break
+			new bool:bMinion = !is_entity_player(iTarget)
+			if (bMinion && !razor_minion(iPlayer, iTarget))
+				continue
 
 			if (iTarget == iPlayer)
 			{
@@ -1249,7 +1389,7 @@ bool:razor_punch_try_hit_wall(iPlayer)
 				continue
 			}
 
-			if (!Player[iTarget][PlrIsAlive] || kc_player_check_game_flag(iTarget, PLGF_IN_UNABILITY))
+			if (!bMinion && (!Player[iTarget][PlrIsAlive] || kc_player_check_game_flag(iTarget, PLGF_IN_UNABILITY)))
 				continue
 
 			get_entvar(iTarget, var_origin, vTargetOrigin)
@@ -1268,6 +1408,13 @@ bool:razor_punch_try_hit_wall(iPlayer)
 			{
 				xs_vec_normalize(vTargetVelocity, vTargetVelocity)
 				vTargetVelocity[2] = 0.8
+			}
+
+			if (bMinion)
+			{
+				xs_vec_mul_scalar(vTargetVelocity, ABIL3_SCREENSHAKE_VELOCITY, vTargetVelocity)
+				razor_push_minion(iPlayer, iTarget, vTargetVelocity, true)
+				continue
 			}
 
 			send_msg_ScreenShake((1<<14), (1<<14), (1<<14), MSG_ONE, _, iTarget)
@@ -1322,16 +1469,8 @@ get_stealer(const iPlayer)
 
 bool:start_stealing(const iPlayer, const iTarget)
 {
-	if (get_stealer(iTarget))
+	if (!razor_can_steal(iPlayer, iTarget))
 		return false
-
-	if (Player[iPlayer][PlrStealingTarget] || Player[iTarget][PlrKnife] == g_iKnifeId
-		|| (get_entvar(iPlayer, var_flags) & FL_INWATER)
-		|| (get_entvar(iTarget, var_flags) & FL_INWATER)
-		|| kc_player_get_powerspeed(iTarget) < MIN_POWER_SPEED_STEAL)
-	{
-		return false
-	}
 
 	new iBeamEnt = Beam_Create(MODEL_BEAM, 30.0)
 	if (is_nullent(iBeamEnt))
@@ -1351,13 +1490,17 @@ bool:start_stealing(const iPlayer, const iTarget)
 	engfunc(EngFunc_EmitSound, iPlayer, CHAN_STREAM, SOUND_STEAL_LOOP, 1.0, ATTN_NORM, 0, PITCH_NORM)
 
 	set_stealing_icon(iPlayer)
-	set_stealing_icon(iTarget)
+	if (is_entity_player(iTarget))
+		set_stealing_icon(iTarget)
+	else
+		Player[iPlayer][PlrStealingSpawn] = get_entvar(iTarget, var_npcspawntime)
 
 	Player[iPlayer][PlrStealingTarget] = iTarget
 	Player[iPlayer][PlrStealDelay] = get_gametime() + 0.5
 
 	kc_player_set_game_flag(iPlayer, PLGF_IN_LOCK_POWER_SPEED | PLGF_IN_MARKED_VISIBILITY)
-	kc_player_set_game_flag(iTarget, PLGF_IN_LOCK_POWER_SPEED | PLGF_IN_MARKED_VISIBILITY)
+	if (is_entity_player(iTarget))
+		kc_player_set_game_flag(iTarget, PLGF_IN_LOCK_POWER_SPEED | PLGF_IN_MARKED_VISIBILITY)
 
 	return true
 }
@@ -1369,16 +1512,20 @@ out_stealing(const iPlayer, const iTarget)
 	Player[iPlayer][PlrRazorBeam] = 0
 
 	engfunc(EngFunc_EmitSound, iPlayer, CHAN_STREAM, SOUND_STEAL_LOOP, 1.0, ATTN_NORM, SND_STOP, PITCH_NORM)
-	engfunc(EngFunc_EmitSound, iTarget, CHAN_STREAM, SOUND_STEAL_LOOP, 1.0, ATTN_NORM, SND_STOP, PITCH_NORM)
+	if (is_entity_player(iTarget))
+		engfunc(EngFunc_EmitSound, iTarget, CHAN_STREAM, SOUND_STEAL_LOOP, 1.0, ATTN_NORM, SND_STOP, PITCH_NORM)
 
 	engfunc(EngFunc_EmitSound, iPlayer, CHAN_STREAM, SOUND_STEAL_END, 1.0, ATTN_NORM, 0, PITCH_NORM)
-	engfunc(EngFunc_EmitSound, iTarget, CHAN_STREAM, SOUND_STEAL_END, 1.0, ATTN_NORM, 0, PITCH_NORM)
+	if (is_entity_player(iTarget))
+		engfunc(EngFunc_EmitSound, iTarget, CHAN_STREAM, SOUND_STEAL_END, 1.0, ATTN_NORM, 0, PITCH_NORM)
 
 	remove_stealing_icon(iPlayer)
-	remove_stealing_icon(iTarget)
+	if (is_entity_player(iTarget))
+		remove_stealing_icon(iTarget)
 
 	kc_player_unset_game_flag(iPlayer, PLGF_IN_LOCK_POWER_SPEED | PLGF_IN_MARKED_VISIBILITY)
-	kc_player_unset_game_flag(iTarget, PLGF_IN_LOCK_POWER_SPEED | PLGF_IN_MARKED_VISIBILITY)
+	if (is_entity_player(iTarget))
+		kc_player_unset_game_flag(iTarget, PLGF_IN_LOCK_POWER_SPEED | PLGF_IN_MARKED_VISIBILITY)
 
 	Player[iPlayer][PlrStealingTarget] = 0
 }

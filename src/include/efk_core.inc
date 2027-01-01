@@ -957,6 +957,15 @@ native kc_player_disenergy(const iPlayer);
 native bool:kc_player_in_darkness(const iPlayer);
 
 /**
+ * Check if the player is alive and sees enemy health through the Health monitoring item
+ * (item active, inventory not disabled, not blinded by Darkness)
+ *
+ * @param 	iPlayer			- Player ID
+ * @return 					- true/false
+ */
+native bool:kc_player_has_hpscan(const iPlayer);
+
+/**
  * Set the player's best knife.
  * The knife will be given to the player automatically upon connecting.
  * The player must be at least level 1
@@ -1656,3 +1665,17 @@ native kc_register_view_action(const szCallback[]);
  * @return					- Call result
  */
 native bool:kc_register_weapon_hud(const szOldWeapon[], const szNewWeapon[]);
+
+/**
+ * Return PLUGIN_HANDLED to block a projectile before it applies hit effects.
+ * The caller remains responsible for removing the projectile.
+ */
+forward efk_projectile_block_pre(iPlayer, iProjectile);
+
+/**
+ * Check whether a shield blocks the projectile before applying hit effects.
+ * @param iPlayer     Player hit by the projectile.
+ * @param iProjectile Projectile entity.
+ * @return True if the caller should remove the projectile without applying effects.
+ */
+native bool:kc_player_blocks_projectile(const iPlayer, const iProjectile);

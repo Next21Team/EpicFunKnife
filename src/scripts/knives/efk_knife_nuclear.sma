@@ -92,8 +92,8 @@ new const PLUGIN[] = "EFK: Nuclear Knife"
 
 #define HIT_PLAYER_DAMAGE		10.0
 #define HIT_PLAYER_KNOCKBACK	900.0
-#define HAMMER_ZOMBIE_PASS_RADIUS	128.0
-#define HAMMER_ZOMBIE_HIT_COOLDOWN	0.5
+#define HAMMER_MINION_PASS_RADIUS	128.0
+#define HAMMER_MINION_HIT_COOLDOWN	0.5
 
 #define HAMMER_WINDUP_TIME	0.3
 
@@ -177,7 +177,7 @@ new
 	g_iKnifeId, g_ePlayerData[MAX_PLAYERS][PlayerData],
 	g_pBallSmokeSpr,
 	g_pKnifePMdl, g_pKnifeVStr, g_pKnifePStr, g_pRockGibsMdl, g_pLightningSpr,
-	Float:g_fHammerZombieHitUntil[2048 + 1],
+	Float:g_fHammerMinionHitUntil[2048 + 1],
 	bool:g_bHammerThrowHit[MAX_PLAYERS + 1][MAX_PLAYERS + 1],
 	bool:g_bHammerReturnHit[MAX_PLAYERS + 1][MAX_PLAYERS + 1],
 	bool:g_bHammerBlocked[MAX_PLAYERS + 1][MAX_PLAYERS + 1],
@@ -384,6 +384,13 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 					{
 						if (iTeam != get_entvar(iEnt, var_skin) + 1)
 						{
+							if (get_entvar(iEnt, var_impulse) == IMPULSE_MINION)
+							{
+								if (get_entvar(iEnt, var_npccapture) > 0 || get_entvar(iEnt, var_solid) == SOLID_NOT)
+									continue
+								ExecuteHamB(Ham_TakeDamage, iEnt, iVictim, iVictim, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+								set_entvar(iEnt, var_flags, get_entvar(iEnt, var_flags) & ~FL_ONGROUND)
+							}
 							get_entvar(iEnt, var_origin, vEntOrigin)
 
 							fDistance = get_distance_f(vOrigin, vEntOrigin)
@@ -395,7 +402,7 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 
 							new iDmg = random_num(10, 15)
 
-							ExecuteHamB(Ham_TakeDamage, iEnt, 0, iEnt, float(iDmg), DMG_ENERGYBEAM)
+							ExecuteHamB(Ham_TakeDamage, iEnt, iVictim, iVictim, float(iDmg), DMG_ENERGYBEAM)
 						}
 					}
 				}
@@ -414,7 +421,7 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 
 	switch (get_entvar(iInflictor, var_impulse))
 	{
-		case IMPULSE_ZOMBIE:
+		case IMPULSE_MINION:
 		{
 			if (kc_player_get_vision(iVictim) != VISION_BLIND && !kc_player_in_freeze(iVictim) && !kc_player_in_chill(iVictim))
 				send_msg_ScreenFade((1<<12), (1<<8), (1<<4), {0, 255, 0}, 35, MSG_ONE, _, iVictim)
@@ -423,7 +430,7 @@ public fw_Player_Damage(iVictim, iInflictor, iAttacker, Float:fDamage, iFlags)
 
 			return HAM_SUPERCEDE
 		}
-		case IMPULSE_ZOMBIE_SPIT:
+		case IMPULSE_MINION_SPIT:
 			return HAM_SUPERCEDE
 	}
 
@@ -1013,9 +1020,9 @@ public hammer_touch(iHammerEnt, iOther)
 
 			return HC_CONTINUE
 		}
-		case IMPULSE_ZOMBIE:
+		case IMPULSE_MINION:
 		{
-			hammer_hit_zombie(iHammerEnt, iOwner, iOther)
+			hammer_hit_minion(iHammerEnt, iOwner, iOther)
 			return HC_CONTINUE
 		}
 	}
@@ -1026,25 +1033,27 @@ public hammer_touch(iHammerEnt, iOther)
 	return HC_CONTINUE
 }
 
-hammer_hit_zombie(iHammerEnt, iOwner, iZombie)
+hammer_hit_minion(iHammerEnt, iOwner, iMinion)
 {
-	if (get_entvar(iZombie, var_skin) + 1 == get_user_team(iOwner))
+	if (get_entvar(iMinion, var_npccapture) > 0 || get_entvar(iMinion, var_skin) + 1 == get_user_team(iOwner))
 		return
 
 	new Float:fGameTime = get_gametime()
-	if (fGameTime < g_fHammerZombieHitUntil[iZombie])
+	if (fGameTime < g_fHammerMinionHitUntil[iMinion])
 		return
 
-	g_fHammerZombieHitUntil[iZombie] = fGameTime + HAMMER_ZOMBIE_HIT_COOLDOWN
+	g_fHammerMinionHitUntil[iMinion] = fGameTime + HAMMER_MINION_HIT_COOLDOWN
 
 	new Float:vVelocity[3]
 	get_entvar(iHammerEnt, var_velocity, vVelocity)
 	xs_vec_normalize(vVelocity, vVelocity)
 	xs_vec_mul_scalar(vVelocity, HIT_PLAYER_KNOCKBACK, vVelocity)
 	vVelocity[2] = 250.0
-	set_entvar(iZombie, var_velocity, vVelocity)
+	ExecuteHamB(Ham_TakeDamage, iMinion, iHammerEnt, iOwner, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+	set_entvar(iMinion, var_flags, get_entvar(iMinion, var_flags) & ~FL_ONGROUND)
+	set_entvar(iMinion, var_velocity, vVelocity)
 
-	ExecuteHamB(Ham_TakeDamage, iZombie, iHammerEnt, iOwner, HIT_PLAYER_DAMAGE, DMG_CLUB)
+	ExecuteHamB(Ham_TakeDamage, iMinion, iHammerEnt, iOwner, HIT_PLAYER_DAMAGE, DMG_CLUB)
 	hammer_emit_hit_sound(iHammerEnt)
 }
 
@@ -1054,8 +1063,8 @@ public fw_ShouldCollide(iTouched, iOther)
 		return FMRES_IGNORED
 
 	new iImpulseA = get_entvar(iTouched, var_impulse), iImpulseB = get_entvar(iOther, var_impulse)
-	if ((iImpulseA == IMPULSE_HAMMER && iImpulseB == IMPULSE_ZOMBIE)
-		|| (iImpulseA == IMPULSE_ZOMBIE && iImpulseB == IMPULSE_HAMMER))
+	if ((iImpulseA == IMPULSE_HAMMER && iImpulseB == IMPULSE_MINION)
+		|| (iImpulseA == IMPULSE_MINION && iImpulseB == IMPULSE_HAMMER))
 	{
 		forward_return(FMV_CELL, 0)
 		return FMRES_SUPERCEDE
@@ -1064,29 +1073,29 @@ public fw_ShouldCollide(iTouched, iOther)
 	return FMRES_IGNORED
 }
 
-hammer_check_zombies_hitbox(iHammerEnt, iOwner)
+hammer_check_minions_hitbox(iHammerEnt, iOwner)
 {
 	new Float:vOrigin[3]
 	get_entvar(iHammerEnt, var_origin, vOrigin)
 
-	new iZombie = -1
-	while ((iZombie = engfunc(EngFunc_FindEntityInSphere, iZombie, vOrigin, HAMMER_ZOMBIE_PASS_RADIUS)) > 0)
+	new iMinion = -1
+	while ((iMinion = engfunc(EngFunc_FindEntityInSphere, iMinion, vOrigin, HAMMER_MINION_PASS_RADIUS)) > 0)
 	{
-		if (get_entvar(iZombie, var_impulse) != IMPULSE_ZOMBIE || (get_entvar(iZombie, var_flags) & FL_KILLME))
+		if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || (get_entvar(iMinion, var_flags) & FL_KILLME))
 			continue
 
-		if (get_entvar(iZombie, var_solid) == SOLID_NOT)
+		if (get_entvar(iMinion, var_solid) == SOLID_NOT)
 			continue
 
-		new Float:vZombieOrigin[3], Float:vMins[3], Float:vMaxs[3]
-		get_entvar(iZombie, var_origin, vZombieOrigin)
-		get_entvar(iZombie, var_mins, vMins)
-		get_entvar(iZombie, var_maxs, vMaxs)
+		new Float:vMinionOrigin[3], Float:vMins[3], Float:vMaxs[3]
+		get_entvar(iMinion, var_origin, vMinionOrigin)
+		get_entvar(iMinion, var_mins, vMins)
+		get_entvar(iMinion, var_maxs, vMaxs)
 
 		new bool:bOverlap = true
 		for (new i; i < 3; i++)
 		{
-			if (vOrigin[i] + 16.0 < vZombieOrigin[i] + vMins[i] || vOrigin[i] - 16.0 > vZombieOrigin[i] + vMaxs[i])
+			if (vOrigin[i] + 16.0 < vMinionOrigin[i] + vMins[i] || vOrigin[i] - 16.0 > vMinionOrigin[i] + vMaxs[i])
 			{
 				bOverlap = false
 				break
@@ -1094,7 +1103,7 @@ hammer_check_zombies_hitbox(iHammerEnt, iOwner)
 		}
 
 		if (bOverlap)
-			hammer_hit_zombie(iHammerEnt, iOwner, iZombie)
+			hammer_hit_minion(iHammerEnt, iOwner, iMinion)
 	}
 }
 
@@ -1126,7 +1135,7 @@ public hammer_think(iHammerEnt)
 
 	if (get_entvar(iHammerEnt, var_movetype) != MOVETYPE_NONE)
 	{
-		hammer_check_zombies_hitbox(iHammerEnt, iOwner)
+		hammer_check_minions_hitbox(iHammerEnt, iOwner)
 		hammer_check_players_hitbox(iHammerEnt, iOwner)
 		hammer_handle_tornado(iHammerEnt, iOwner)
 	}
@@ -1442,21 +1451,22 @@ hammer_impact_knockback(iOwner, const Float:vOrigin[3])
 		kc_player_slow(iTarget, IMPACT_SLOW_MUL, IMPACT_SLOW_TIME)
 	}
 
-	new iZombie = -1
-	while ((iZombie = engfunc(EngFunc_FindEntityInSphere, iZombie, vOrigin, IMPACT_RADIUS)) > 0)
+	new iMinion = -1
+	while ((iMinion = engfunc(EngFunc_FindEntityInSphere, iMinion, vOrigin, IMPACT_RADIUS)) > 0)
 	{
-		if (get_entvar(iZombie, var_impulse) != IMPULSE_ZOMBIE || (get_entvar(iZombie, var_flags) & FL_KILLME)
-			|| get_entvar(iZombie, var_skin) + 1 == iTeam)
+		if (get_entvar(iMinion, var_impulse) != IMPULSE_MINION || (get_entvar(iMinion, var_flags) & FL_KILLME)
+			|| get_entvar(iMinion, var_npccapture) > 0 || get_entvar(iMinion, var_solid) == SOLID_NOT || get_entvar(iMinion, var_skin) + 1 == iTeam)
 			continue
 
-		get_entvar(iZombie, var_origin, vTargetOrigin)
+		get_entvar(iMinion, var_origin, vTargetOrigin)
 		xs_vec_sub(vTargetOrigin, vOrigin, vTargetVelocity)
 		xs_vec_normalize(vTargetVelocity, vTargetVelocity)
 		xs_vec_mul_scalar(vTargetVelocity, IMPACT_KNOCKBACK, vTargetVelocity)
 		vTargetVelocity[2] = 250.0
 
-		set_entvar(iZombie, var_flags, get_entvar(iZombie, var_flags) & ~FL_ONGROUND)
-		set_entvar(iZombie, var_velocity, vTargetVelocity)
+		ExecuteHamB(Ham_TakeDamage, iMinion, iOwner, iOwner, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+		set_entvar(iMinion, var_flags, get_entvar(iMinion, var_flags) & ~FL_ONGROUND)
+		set_entvar(iMinion, var_velocity, vTargetVelocity)
 	}
 }
 

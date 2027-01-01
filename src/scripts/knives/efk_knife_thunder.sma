@@ -531,6 +531,31 @@ thunder_attack(iPlayer, Float:vOrigin[3], Float:fMinDamage, Float:fMaxDamage)
 		}
 		else if (get_entvar(iTarget, var_flags) & FL_MONSTER)
 		{
+			new bool:bMinion = get_entvar(iTarget, var_impulse) == IMPULSE_MINION
+			if (bMinion)
+			{
+				if (get_entvar(iTarget, var_solid) == SOLID_NOT || get_entvar(iTarget, var_npccapture) > 0 || (get_entvar(iTarget, var_flags) & FL_KILLME))
+					continue
+
+				if (iTeam == get_entvar(iTarget, var_skin) + 1)
+				{
+					new Float:vState[NpcThunderState]
+					get_entvar(iTarget, var_npcthunder, vState)
+					vState[NpcPowerDamage] += STRIKE_CHARGE_DAMAGE
+					vState[NpcDecayAt] = get_gametime() + 0.5
+					vState[NpcRushUntil] = get_gametime() + STRIKE_CHARGE_TIME
+					set_entvar(iTarget, var_npcthunder, vState)
+					if (get_entvar(iTarget, var_renderfx) == kRenderFxNone)
+					{
+						set_entvar(iTarget, var_renderfx, kRenderFxGlowShell)
+						set_entvar(iTarget, var_rendercolor, Float:{255.0, 255.0, 255.0})
+						set_entvar(iTarget, var_renderamt, 16.0)
+					}
+					continue
+				}
+				ExecuteHamB(Ham_TakeDamage, iTarget, iPlayer, iPlayer, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+				set_entvar(iTarget, var_flags, get_entvar(iTarget, var_flags) & ~FL_ONGROUND)
+			}
 			if (iTeam != get_entvar(iTarget, var_skin) + 1)
 			{
 				get_entvar(iTarget, var_origin, vTargetOrigin)
@@ -542,7 +567,10 @@ thunder_attack(iPlayer, Float:vOrigin[3], Float:fMinDamage, Float:fMaxDamage)
 				vVelocity[2] = 400.0
 				set_entvar(iTarget, var_velocity, vVelocity)
 
-				ExecuteHamB(Ham_TakeDamage, iTarget, 0, iTarget, STRIKE_MONSTER_DAMAGE, DMG_ENERGYBEAM | DMG_ALWAYSGIB)
+				if (bMinion)
+					ExecuteHamB(Ham_TakeDamage, iTarget, iPlayer, iPlayer, random_float(fMinDamage, fMaxDamage), DMG_ENERGYBEAM | DMG_ALWAYSGIB)
+				else
+					ExecuteHamB(Ham_TakeDamage, iTarget, 0, iTarget, STRIKE_MONSTER_DAMAGE, DMG_ENERGYBEAM | DMG_ALWAYSGIB)
 			}
 		}
 	}

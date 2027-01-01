@@ -847,7 +847,7 @@ public HamHook_PlayerDamage_Post(victim, inflictor, attacker, Float:damage, bits
 	new iHealth = pev(victim, pev_health)
 	if (iHealth > 0) g_iHealthDiff -= iHealth
 
-	if (is_user_connected(attacker) && attacker != victim)
+	if (g_iHealthDiff > 0 && is_user_connected(attacker) && attacker != victim)
 		Stats_SaveHit(attacker, g_iHealthDiff)
 }
 
