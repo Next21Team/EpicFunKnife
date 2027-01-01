@@ -12,6 +12,7 @@
 #include <next_client_api>
 #include <efk_const>
 #include <efk_utils>
+#include <efk_ice>
 
 new const PLUGIN[] = "EFK Core"
 
@@ -82,7 +83,6 @@ new const SPRITE_CRIT_FLAME[]		= "sprites/next21_efk/flame_blue.spr"
 new const SOUND_FROST_HIT[]			= "next21_efk/frost_hit.wav"
 new const SOUND_DUCT2[]				= "player/pl_duct2.wav"
 new const SOUND_CRASH_ICEBLOCK[]	= "next21_efk/ice_block_crash.wav"
-new const MODEL_ICEBLOCK[]			= "models/next21_efk/ice_block.mdl"
 
 new const _SOUND_GUI_CLICK[]		= SOUND_GUI_CLICK
 new const _SOUND_GUI_ERROR[]		= SOUND_GUI_ERROR
@@ -1732,16 +1732,7 @@ public RG_CBasePlayer_PreThink_Pre(iPlayer)
 			if (PlayerF[iPlayer][PlrFrozen] > fGameTime)
 			{
 				if (Player[iPlayer][PlrIceblockEnt])
-				{
-					get_entvar(iPlayer, var_origin, vOrigin)
-
-					if (!(get_entvar(iPlayer, var_flags) & FL_DUCKING))
-						vOrigin[2] -= 18.0
-
-					vOrigin[2] -= 18.0
-					engfunc(EngFunc_SetOrigin, Player[iPlayer][PlrIceblockEnt], vOrigin)
-					set_entvar(Player[iPlayer][PlrIceblockEnt], var_origin, vOrigin)
-				}
+					player_position_ice(iPlayer, Player[iPlayer][PlrIceblockEnt])
 			}
 			else
 				player_unfreeze(iPlayer)
@@ -6639,6 +6630,21 @@ player_unburn(iPlayer)
 	}
 }
 
+public player_ice_think(iBlock)
+{
+	new Float:fTime = get_gametime()
+	if (ice_advance(iBlock, fTime))
+		set_entvar(iBlock, var_nextthink, fTime + 0.03)
+}
+
+player_position_ice(iPlayer, iBlock)
+{
+	new Float:vOrigin[3]
+	get_entvar(iPlayer, var_origin, vOrigin)
+	vOrigin[2] -= (get_entvar(iPlayer, var_flags) & FL_DUCKING) ? 18.0 : 36.0
+	engfunc(EngFunc_SetOrigin, iBlock, vOrigin)
+}
+
 bool:player_freeze(iPlayer, Float:fFreezeTime, iAttacker)
 {
 	if (iPlayer != iAttacker && Player[iPlayer][PlrTeam] == Player[iAttacker][PlrTeam])
@@ -6688,25 +6694,18 @@ bool:player_freeze(iPlayer, Float:fFreezeTime, iAttacker)
 	new iIceBlockEnt = rg_create_entity(SZ_INFO_TARGET)
 	if (!is_nullent(iIceBlockEnt))
 	{
-		engfunc(EngFunc_SetModel, iIceBlockEnt, MODEL_ICEBLOCK)
-
-		set_entvar(iIceBlockEnt, var_animtime, get_gametime())
-		set_entvar(iIceBlockEnt, var_frame, 0.0)
-		set_entvar(iIceBlockEnt, var_framerate, 0.7)
-		set_entvar(iIceBlockEnt, var_sequence, 0)
-
+		ice_start(iIceBlockEnt, ICE_BODY_PLAYER)
+		SetThink(iIceBlockEnt, "player_ice_think")
+		set_entvar(iIceBlockEnt, var_nextthink, get_gametime() + 0.03)
 		set_entvar(iIceBlockEnt, var_rendermode, kRenderNormal)
 		set_entvar(iIceBlockEnt, var_renderfx, kRenderFxGlowShell)
 		set_entvar(iIceBlockEnt, var_rendercolor, Float:{FROST_COLOR_R.0, FROST_COLOR_G.0, FROST_COLOR_B.0} )
 		set_entvar(iIceBlockEnt, var_renderamt, 16.0)
 
-		new Float:vAngles[3], Float:vOrigin[3]
+		new Float:vAngles[3]
 		vAngles[1] = random_float(0.0, 359.9)
-
 		set_entvar(iIceBlockEnt, var_angles, vAngles)
-		get_entvar(iPlayer, var_origin, vOrigin)
-		engfunc(EngFunc_SetOrigin, iIceBlockEnt, vOrigin)
-		set_entvar(iIceBlockEnt, var_origin, vOrigin)
+		player_position_ice(iPlayer, iIceBlockEnt)
 
 		engfunc(EngFunc_SetSize, iIceBlockEnt, Float:{-8.0, -8.0, -4.0}, Float:{8.0, 8.0, 4.0})
 		Player[iPlayer][PlrIceblockEnt] = iIceBlockEnt

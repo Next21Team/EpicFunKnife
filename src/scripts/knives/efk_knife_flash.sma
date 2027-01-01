@@ -842,54 +842,46 @@ in_world(const Float:vOrigin[], const Float:vVelocity[])
 	return 1
 }
 
+bug_check_target(iTarget, const Float:vOrigin[], &iBest, &Float:fBestDistance)
+{
+	new Float:vMins[3], Float:vMaxs[3], Float:vCenter[3]
+	get_entvar(iTarget, var_absmin, vMins)
+	get_entvar(iTarget, var_absmax, vMaxs)
+	for (new i; i < 3; i++)
+	{
+		if (vMins[i] > vOrigin[i] + BUG_SEARCH_RADIUS || vMaxs[i] < vOrigin[i] - BUG_SEARCH_RADIUS)
+			return
+	}
+
+	xs_vec_add(vMins, vMaxs, vCenter)
+	xs_vec_mul_scalar(vCenter, 0.5, vCenter)
+	new Float:fDistance = xs_vec_distance(vOrigin, vCenter)
+	if (!iBest || fDistance < fBestDistance)
+	{
+		iBest = iTarget
+		fBestDistance = fDistance
+	}
+}
+
 best_visible_enemy(iEnt, const Float:vOrigin[])
 {
-	static iTarget, iOwner
-
-	static Float:vMins[3], Float:vMaxs[3]
-	static Float:vAbsMins[3], Float:vAbsMaxs[3]
-
-	xs_vec_sub(vOrigin, Float:{BUG_SEARCH_RADIUS, BUG_SEARCH_RADIUS, BUG_SEARCH_RADIUS}, vMins)
-	xs_vec_add(vOrigin, Float:{BUG_SEARCH_RADIUS, BUG_SEARCH_RADIUS, BUG_SEARCH_RADIUS}, vMaxs)
-
-	iOwner = get_entvar(iEnt, var_bug_realowner)
-
-	for (iTarget = 1; iTarget <= MaxClients; iTarget++)
+	new iOwner = get_entvar(iEnt, var_bug_realowner)
+	new iTeam = get_user_team(iOwner), iBest, Float:fBestDistance
+	for (new iPlayer = 1; iPlayer <= MaxClients; iPlayer++)
 	{
-		if (!is_user_alive(iTarget))
-			continue
-
-		if (get_user_team(iOwner) == get_user_team(iTarget))
-			continue
-
-		get_entvar(iTarget, var_absmin, vAbsMins)
-		get_entvar(iTarget, var_absmax, vAbsMaxs)
-
-		if (vMins[0] > vAbsMaxs[0] || vMins[1] > vAbsMaxs[1] || vMins[2] > vAbsMaxs[2] ||
-			vMaxs[0] < vAbsMins[0 ] || vMaxs[1] < vAbsMins[1] || vMaxs[2] < vAbsMins[2])
-				continue
-
-		set_entvar(iEnt, var_enemy, iTarget)
-		return iTarget
+		if (is_user_alive(iPlayer) && get_user_team(iPlayer) != iTeam)
+			bug_check_target(iPlayer, vOrigin, iBest, fBestDistance)
 	}
 
-	iTarget = NULLENT
+	new iTarget = NULLENT
 	while ((iTarget = rg_find_ent_by_class(iTarget, CLASSNAME_MINION)))
 	{
-		if (!minion_can_be_flashed(iOwner, iTarget))
-			continue
-
-		get_entvar(iTarget, var_absmin, vAbsMins)
-		get_entvar(iTarget, var_absmax, vAbsMaxs)
-		if (vMins[0] > vAbsMaxs[0] || vMins[1] > vAbsMaxs[1] || vMins[2] > vAbsMaxs[2] ||
-			vMaxs[0] < vAbsMins[0] || vMaxs[1] < vAbsMins[1] || vMaxs[2] < vAbsMins[2])
-			continue
-
-		set_entvar(iEnt, var_enemy, iTarget)
-		return iTarget
+		if (minion_can_be_flashed(iOwner, iTarget))
+			bug_check_target(iTarget, vOrigin, iBest, fBestDistance)
 	}
 
-	return 0
+	set_entvar(iEnt, var_enemy, iBest)
+	return iBest
 }
 
 get_eye_position(const iPlayer, Float:vOrigin[])

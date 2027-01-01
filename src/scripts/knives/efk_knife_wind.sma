@@ -80,6 +80,10 @@ new const SOUND_WIND_WAVE[]			= "next21_efk/wind_wave.wav"
 #define WIND_WAVE_SPEED				1000.0
 #define WIND_WAVE_START_OFFSET		30.0
 #define WIND_WAVE_FORCE				200.0
+#define WIND_WAVE_MINION_FORCE		340.0
+#define WIND_WAVE_MINION_LIFT		260.0
+#define WIND_WAVE_MINION_HOLD		0.65
+#define WIND_WAVE_MINION_DEPTH		48.0
 
 enum _:ViewSeq
 {
@@ -89,6 +93,13 @@ enum _:ViewSeq
 #define TASK_WIND_BOOST				2000
 
 new const SZ_INFO_TARGET[]			= "info_target"
+
+#define MAX_ENTITIES_NUM 2048
+#define var_wave_endtime var_fuser1
+#define var_wave_id var_iuser2
+#define WIND_WAVE_SCAN_INTERVAL 0.04
+
+new g_iWaveId, g_iLastMinionWave[MAX_ENTITIES_NUM + 1]
 
 #define var_tornado_endtime			var_fuser1
 
@@ -702,7 +713,9 @@ create_windwave(iOwner)
 	set_entvar(iWaveEnt, var_team, iTeam)
 	set_entvar(iWaveEnt, var_iuser1, iOwner) // fake owner
 	set_entvar(iWaveEnt, var_impulse, IMPULSE_WIND_WAVE)
-	set_entvar(iWaveEnt, var_nextthink, fGameTime + WIND_WAVE_LIFETIME)
+	set_entvar(iWaveEnt, var_wave_endtime, fGameTime + WIND_WAVE_LIFETIME)
+	set_entvar(iWaveEnt, var_wave_id, ++g_iWaveId)
+	set_entvar(iWaveEnt, var_nextthink, fGameTime + WIND_WAVE_SCAN_INTERVAL)
 
 	send_msg_TE_BEAMFOLLOW(iWaveEnt, g_sprWindWave, 5, 20,
 		iTeam == 1 ? {100, 100, 0} : {0, 100, 100}, 192)
@@ -721,16 +734,41 @@ remove_windwave(iWaveEnt)
 
 public windwave_think(iWaveEnt)
 {
-	remove_windwave(iWaveEnt)
+	new Float:fTime = get_gametime()
+	if (fTime >= Float:get_entvar(iWaveEnt, var_wave_endtime) || (get_entvar(iWaveEnt, var_flags) & FL_KILLME))
+	{
+		remove_windwave(iWaveEnt)
+		return
+	}
+
+	// A moving trigger can cross stationary PUSHSTEP entities without a Touch.
+	new Float:vOrigin[3], Float:vMins[3], Float:vMaxs[3]
+	get_entvar(iWaveEnt, var_origin, vOrigin)
+	new iMinion = NULLENT, iWaveId = get_entvar(iWaveEnt, var_wave_id)
+	while ((iMinion = rg_find_ent_by_class(iMinion, CLASSNAME_MINION)))
+	{
+		if (iMinion > MAX_ENTITIES_NUM || g_iLastMinionWave[iMinion] == iWaveId)
+			continue
+
+		get_entvar(iMinion, var_absmin, vMins)
+		get_entvar(iMinion, var_absmax, vMaxs)
+		if (vMins[0] > vOrigin[0] + WIND_WAVE_RADIUS || vMaxs[0] < vOrigin[0] - WIND_WAVE_RADIUS
+			|| vMins[1] > vOrigin[1] + WIND_WAVE_RADIUS || vMaxs[1] < vOrigin[1] - WIND_WAVE_RADIUS
+			|| vMins[2] > vOrigin[2] + WIND_WAVE_HALF_HEIGHT || vMaxs[2] < vOrigin[2] - WIND_WAVE_MINION_DEPTH)
+			continue
+
+		windwave_touch(iWaveEnt, iMinion)
+	}
+	set_entvar(iWaveEnt, var_nextthink, floatmin(fTime + WIND_WAVE_SCAN_INTERVAL, Float:get_entvar(iWaveEnt, var_wave_endtime)))
 }
 
 public windwave_touch(iWaveEnt, iOther)
 {
-	static Float:vWaveOrigin[3], Float:vWaveAngles[3], Float:vEntOrigin[3]
-	static Float:vForward[3], Float:vRight[3], Float:vVelocity[3]
-
 	if (is_nullent(iOther))
 		return
+
+	static Float:vWaveOrigin[3], Float:vWaveAngles[3], Float:vEntOrigin[3]
+	static Float:vForward[3], Float:vRight[3], Float:vVelocity[3]
 
 	new iOtherImpulse = get_entvar(iOther, var_impulse)
 
@@ -762,7 +800,6 @@ public windwave_touch(iWaveEnt, iOther)
 		return
 
 	new iWaveOwner = get_entvar(iWaveEnt, var_iuser1)
-
 	get_entvar(iWaveEnt, var_origin, vWaveOrigin)
 
 	if (is_entity_player(iOther) && kc_player_in_reflection(iOther))
@@ -813,7 +850,14 @@ public windwave_touch(iWaveEnt, iOther)
 
 	if (wind_minion(iOther))
 	{
-		ExecuteHamB(Ham_TakeDamage, iOther, iWaveEnt, iWaveOwner, 0.35, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
+		new iWaveId = get_entvar(iWaveEnt, var_wave_id)
+		if (iOther > MAX_ENTITIES_NUM || g_iLastMinionWave[iOther] == iWaveId)
+			return
+
+		g_iLastMinionWave[iOther] = iWaveId
+		xs_vec_mul_scalar(vRight, WIND_WAVE_MINION_FORCE, vVelocity)
+		vVelocity[2] = WIND_WAVE_MINION_LIFT
+		ExecuteHamB(Ham_TakeDamage, iOther, iWaveEnt, iWaveOwner, WIND_WAVE_MINION_HOLD, DMG_NPC_HOLD | DMG_NPC_NOGLOW)
 		set_entvar(iOther, var_flags, get_entvar(iOther, var_flags) & ~FL_ONGROUND)
 	}
 	set_entvar(iOther, var_velocity, vVelocity)
