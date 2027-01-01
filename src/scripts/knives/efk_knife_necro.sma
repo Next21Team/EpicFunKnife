@@ -104,8 +104,9 @@ new const MODEL_BURROW_ROCK[] = "models/rockgibs.mdl"
 #define SPIT_LIFETIME	45.0
 #define SPIT_SCAN_INTERVAL	0.02
 #define SPIT_HALF_SIZE		5.0
-#define SPIT_MOVE_DELAY	0.5
-#define HYDRA_SPIT_RELEASE	0.4
+#define HYDRA_SPIT_LOCK_RANGE	800.0
+#define HYDRA_SPIT_RELEASE	0.2
+#define var_hydra_spit_dir	var_vuser1
 #define SPIT_CLEAR_TOLERANCE	40.0
 #define SPIT_SCAN_RADIUS	160.0
 #define HYDRA_SLOW_SPIT_SPEED	800.0
@@ -3525,82 +3526,76 @@ bool:necro_hydra_can_see(iHydra, const Float:vOrigin[3], iTarget)
 	return bool:(fFraction >= 1.0 || get_tr2(0, TR_pHit) == iTarget)
 }
 
-bool:necro_start_heavy_spit(iHeavyEnt, const Float:vOrigin[3], iTarget, bool:bMoveOrder=false)
+bool:necro_start_heavy_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], iTarget)
 {
-	if (g_bMinionClimb[iHeavyEnt])
+	if (g_bMinionClimb[iHeavyEnt] || get_entvar(iHeavyEnt, var_npctype) != 2 || !iTarget)
 		return false
-
-	if (get_entvar(iHeavyEnt, var_npctype) != 2)
-		return false
-
-	new bool:bDelayed = bMoveOrder
-
-	if (!iTarget)
-	{
-		g_fSpitReadyAt[iHeavyEnt] = 0.0
-		return false
-	}
 
 	new Float:vTargetOrigin[3], Float:vSelfOrigin[3], Float:vStart[3], Float:fFraction
 	get_entvar(iTarget, var_origin, vTargetOrigin)
 	new Float:fDistance = get_distance_f(vOrigin, vTargetOrigin)
+	if (fDistance <= HEAVY_ATTACK_RANGE || fDistance > HYDRA_SPIT_RANGE)
+		return false
 
-	xs_vec_copy(vOrigin, vSelfOrigin)
 	xs_vec_copy(vOrigin, vStart)
 	vStart[2] += HYDRA_SPIT_HEIGHT
 	necro_spit_trace_world(vStart, vTargetOrigin, iHeavyEnt)
 	get_tr2(0, TR_flFraction, fFraction)
-
-	if (fDistance <= HEAVY_ATTACK_RANGE || fDistance > HYDRA_SPIT_RANGE || (1.0 - fFraction) * fDistance > SPIT_CLEAR_TOLERANCE)
-	{
-		g_fSpitReadyAt[iHeavyEnt] = 0.0
+	if ((1.0 - fFraction) * fDistance > SPIT_CLEAR_TOLERANCE)
 		return false
-	}
 
 	new Float:fGameTime = get_gametime()
-	if (bDelayed)
-	{
-		if (g_fSpitReadyAt[iHeavyEnt] <= 0.0)
-			g_fSpitReadyAt[iHeavyEnt] = fGameTime + SPIT_MOVE_DELAY
-
-		if (fGameTime < g_fSpitReadyAt[iHeavyEnt])
-			return false
-	}
-	g_fSpitReadyAt[iHeavyEnt] = 0.0
-
+	get_entity_center(iTarget, vTargetOrigin)
+	xs_vec_copy(vOrigin, vSelfOrigin)
 	npc_TurnToTarget(iHeavyEnt, vSelfOrigin, vTargetOrigin)
 
+	new Float:vBody[3], Float:vDirection[3]
+	necro_spit_muzzle(iHeavyEnt, vOrigin, vBody, vStart)
+	xs_vec_sub(vTargetOrigin, vStart, vDirection)
+	xs_vec_normalize(vDirection, vDirection)
+	set_entvar(iHeavyEnt, var_hydra_spit_dir, vDirection)
 	set_entvar(iHeavyEnt, var_animtime, fGameTime)
 	set_entvar(iHeavyEnt, var_frame, 0.0)
 	set_entvar(iHeavyEnt, var_sequence, HYDRA_SPIT_SEQUENCE)
 	set_entvar(iHeavyEnt, var_npcspit, iTarget)
-	set_entvar(iHeavyEnt, var_nextthink, fGameTime + HYDRA_SPIT_RELEASE)
+
+	g_fSpitReadyAt[iHeavyEnt] = fGameTime
+	if (fDistance > HYDRA_SPIT_LOCK_RANGE)
+		return necro_release_heavy_spit(iHeavyEnt, iOwner, vOrigin)
+
+	g_fSpitReadyAt[iHeavyEnt] += HYDRA_SPIT_RELEASE
+	set_entvar(iHeavyEnt, var_nextthink, g_fSpitReadyAt[iHeavyEnt])
 	return true
 }
 
-bool:necro_launch_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], const Float:vTargetOrigin[3], Float:fSpeed)
+necro_spit_muzzle(iHeavyEnt, const Float:vOrigin[3], Float:vBody[3], Float:vStart[3])
 {
-	new iSpitEnt = rg_create_entity(SZ_EXPLOSION)
-	if (is_nullent(iSpitEnt))
-		return false
-
-	new Float:vSelfOrigin[3], Float:vStart[3], Float:vAngles[3]
-	xs_vec_copy(vOrigin, vSelfOrigin)
+	new Float:vAngles[3]
 
 	get_entvar(iHeavyEnt, var_angles, vAngles)
 	engfunc(EngFunc_MakeVectors, vAngles)
 	global_get(glb_v_forward, vStart)
 	xs_vec_mul_scalar(vStart, HEAVY_SPIT_FORWARD, vStart)
-	xs_vec_add(vSelfOrigin, vStart, vStart)
+	xs_vec_add(vOrigin, vStart, vStart)
 	vStart[2] += HYDRA_SPIT_HEIGHT
 
-	new Float:vBody[3], Float:fStartFraction
-	xs_vec_copy(vSelfOrigin, vBody)
+	new Float:fStartFraction
+	xs_vec_copy(vOrigin, vBody)
 	vBody[2] += HYDRA_SPIT_HEIGHT
 	necro_spit_trace_world(vBody, vStart, iHeavyEnt)
 	get_tr2(0, TR_flFraction, fStartFraction)
 	if (fStartFraction < 1.0)
 		xs_vec_copy(vBody, vStart)
+}
+
+bool:necro_launch_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], Float:fSpeed)
+{
+	new iSpitEnt = rg_create_entity(SZ_EXPLOSION)
+	if (is_nullent(iSpitEnt))
+		return false
+
+	new Float:vBody[3], Float:vStart[3], Float:vAngles[3]
+	necro_spit_muzzle(iHeavyEnt, vOrigin, vBody, vStart)
 
 	engfunc(EngFunc_SetModel, iSpitEnt, MODEL_SPIT)
 	engfunc(EngFunc_SetOrigin, iSpitEnt, vStart)
@@ -3624,8 +3619,7 @@ bool:necro_launch_spit(iHeavyEnt, iOwner, const Float:vOrigin[3], const Float:vT
 	send_msg_TE_BEAMFOLLOW(iSpitEnt, g_pShockwaveSpr, 4, 2, {60, 220, 60}, 100)
 
 	new Float:vDirection[3]
-	xs_vec_sub(vTargetOrigin, vStart, vAngles)
-	xs_vec_normalize(vAngles, vDirection)
+	get_entvar(iHeavyEnt, var_hydra_spit_dir, vDirection)
 	vector_to_angle(vDirection, vAngles)
 	xs_vec_mul_scalar(vDirection, fSpeed, vDirection)
 
@@ -3642,19 +3636,22 @@ bool:necro_release_heavy_spit(iHeavyEnt, iOwner, const Float:vOrigin[3])
 	if (!iTarget)
 		return false
 
-	set_entvar(iHeavyEnt, var_npcspit, 0)
-	if (!necro_valid_manual_target(iOwner, iTarget) || !necro_hydra_can_see(iHeavyEnt, vOrigin, iTarget))
-		return false
+	if (get_gametime() < g_fSpitReadyAt[iHeavyEnt])
+	{
+		set_entvar(iHeavyEnt, var_nextthink, g_fSpitReadyAt[iHeavyEnt])
+		return true
+	}
 
-	new Float:vTargetOrigin[3], Float:vSelfOrigin[3]
-	get_entity_center(iTarget, vTargetOrigin)
-	xs_vec_copy(vOrigin, vSelfOrigin)
-	npc_TurnToTarget(iHeavyEnt, vSelfOrigin, vTargetOrigin)
+	set_entvar(iHeavyEnt, var_npcspit, 0)
+	if (Player[iOwner][PlrNpcAction][MINION_SLOT_HEAVY] != NPC_ACTION_SHOOT
+		|| Player[iOwner][PlrNpcActionTarget][MINION_SLOT_HEAVY] != iTarget
+		|| !necro_valid_manual_target(iOwner, iTarget))
+		return false
 
 	new Float:vNearOrigin[3]
 	new Float:fSpitSpeed = find_necro_target(iOwner, vOrigin, HYDRA_CLOSE_RANGE, 0, vNearOrigin) ? HYDRA_SLOW_SPIT_SPEED : HYDRA_SPIT_SPEED
 
-	if (!necro_launch_spit(iHeavyEnt, iOwner, vOrigin, vTargetOrigin, fSpitSpeed))
+	if (!necro_launch_spit(iHeavyEnt, iOwner, vOrigin, fSpitSpeed))
 		return false
 
 	set_entvar(iHeavyEnt, var_nextthink, get_gametime() + (get_entvar(iHeavyEnt, var_npctype) == 2 ? HYDRA_SPIT_PAUSE : 0.4))
@@ -4115,7 +4112,7 @@ necro_minion_think(iMinion, bool:bHeavy)
 	if (bHeavy && iAttackSlot >= 0 && Player[iOwner][PlrNpcAction][iAttackSlot] == NPC_ACTION_SHOOT)
 	{
 		new iShootTarget = Player[iOwner][PlrNpcActionTarget][iAttackSlot]
-		if (necro_start_heavy_spit(iMinion, vOrigin, iShootTarget))
+		if (necro_start_heavy_spit(iMinion, iOwner, vOrigin, iShootTarget))
 			return
 
 		new Float:vShootOrigin[3]
