@@ -148,8 +148,9 @@ public fw_DeathMsg()
 	if (rank < 1 || iAttacker == iVictim)
 		return
 
-	new iOldLevel = frags_to_level(stats[STATS_KILLS], stats[STATS_ASSISTS])
-	new iNewLevel = frags_to_level(stats[STATS_KILLS] + 1, stats[STATS_ASSISTS])
+	// get_user_stats_sql now includes the kill that produced this DeathMsg
+	new iNewLevel = frags_to_level(stats[STATS_KILLS], stats[STATS_ASSISTS])
+	new iOldLevel = frags_to_level(stats[STATS_KILLS] - 1, stats[STATS_ASSISTS])
 
 	if(iOldLevel != iNewLevel && !g_GotLevelUp[iAttacker])
 	{

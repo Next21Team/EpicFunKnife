@@ -2111,11 +2111,11 @@ public native_get_user_knfstats_sql(plugin_id,params)
 
 	new stats[STATS_END]
 
-	const stats_index_last = STATS_END
-
+	// player_aknfstats holds persisted DB stats loaded at connect, player_knfstats
+	// holds the current session totals; combine them to avoid stale round-end data.
 	for(new i ; i < STATS_END ; i++)
 	{
-		stats[i] = player_aknfstats[player_id][knf_id][i] + player_aknfstats[player_id][knf_id][i + stats_index_last]
+		stats[i] = player_aknfstats[player_id][knf_id][i] + player_knfstats[player_id][knf_id][i]
 	}
 
 	/*if(!stats[STATS_KILLS])
@@ -2254,7 +2254,21 @@ public native_get_user_stats(plugin_id,params)
 		return 0
 	}
 
-	set_array(2,player_data[id][PLAYER_STATS],STATS_END)
+	// player_data[PLAYER_STATS] is persisted data and is refreshed only on DB save
+	// (by default at round end). Add the current session delta from player_knfstats
+	// so commands and UI always see fresh stats in the current round.
+	new stats[STATS_END]
+	for(new i ; i < STATS_END ; i++)
+	{
+		stats[i] = player_data[id][PLAYER_STATS][i]
+
+		if(i != STATS_FAVKNIFE)
+		{
+			stats[i] += player_knfstats[id][0][i] - player_data[id][PLAYER_STATSLAST][i]
+		}
+	}
+
+	set_array(2,stats,STATS_END)
 
 	return player_data[id][PLAYER_RANK]
 }
